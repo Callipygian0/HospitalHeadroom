@@ -19,6 +19,13 @@ leak the future.
 
 Forecasts are not revised after publication, so "as of t" is simply the latest
 reference date with issue_date <= t.
+
+trends.parquet (table `fct`) holds FluSight's rate-trend target ("wk flu hosp
+rate change"): the ensemble's probability for each of five categories
+(large_decrease, decrease, stable, increase, large_increase) of change in the
+weekly flu admission rate from the last reported week to the target week. Columns
+as forecasts.parquet, with `category` in place of `quantile` and a probability
+as `value`. Rounds before trends.parquet existed are backfilled from the hub.
 """
 
 from __future__ import annotations
@@ -43,6 +50,14 @@ SCHEMA = """
     source VARCHAR, target VARCHAR, geo VARCHAR, reference_date DATE, horizon INTEGER,
     target_week DATE, quantile DOUBLE, value DOUBLE, issue_date DATE, sha256 VARCHAR
 """
+
+
+TREND_SCHEMA = """
+    source VARCHAR, geo VARCHAR, reference_date DATE, horizon INTEGER, target_week DATE,
+    category VARCHAR, value DOUBLE, issue_date DATE, sha256 VARCHAR
+"""
+TREND_TARGET = "wk flu hosp rate change"
+TREND_CATEGORIES = ("large_decrease", "decrease", "stable", "increase", "large_increase")
 
 
 @dataclass(frozen=True)
@@ -123,6 +138,21 @@ def parse(hub: Hub, body: bytes, sha: str) -> list[tuple]:
     return rows
 
 
+def parse_trend(hub: Hub, body: bytes, sha: str) -> list[tuple]:
+    """FluSight rate-trend pmf rows. Other hubs have no such target: returns []."""
+    rows = []
+    for r in csv.DictReader(io.StringIO(body.decode("utf-8"))):
+        if r["target"] != TREND_TARGET or r["output_type"] != "pmf" or r["output_type_id"] not in TREND_CATEGORIES:
+            continue
+        geo = config.FIPS_TO_ABBR.get(r["location"])
+        if geo is None:
+            continue
+        ref = date.fromisoformat(r["reference_date"])
+        rows.append((hub.source, geo, ref, int(r["horizon"]), date.fromisoformat(r["target_end_date"]),
+                     r["output_type_id"], float(r["value"]), ref, sha))
+    return rows
+
+
 def connect(path: Path | None = None) -> duckdb.DuckDBPyConnection:
     path = path or config.FORECASTS
     con = duckdb.connect()
@@ -130,21 +160,32 @@ def connect(path: Path | None = None) -> duckdb.DuckDBPyConnection:
     return con
 
 
-def load_into(con: duckdb.DuckDBPyConnection, path: Path | None = None) -> None:
+def load_into(con: duckdb.DuckDBPyConnection, path: Path | None = None, trends: Path | None = None) -> None:
     path = path or config.FORECASTS
+    trends = trends or path.with_name(config.TRENDS.name)
     con.execute(f"CREATE TABLE IF NOT EXISTS fc ({SCHEMA})")
+    con.execute(f"CREATE TABLE IF NOT EXISTS fct ({TREND_SCHEMA})")
     if path.exists():
         con.execute("INSERT INTO fc SELECT * FROM read_parquet(?)", [str(path)])
+    if trends.exists():
+        con.execute("INSERT INTO fct SELECT * FROM read_parquet(?)", [str(trends)])
 
 
 def save(con: duckdb.DuckDBPyConnection, path: Path | None = None) -> None:
     path = path or config.FORECASTS
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".parquet.tmp")
-    con.execute(
-        f"COPY (SELECT * FROM fc ORDER BY source, reference_date, geo, horizon, quantile) TO '{tmp}' (FORMAT PARQUET, COMPRESSION ZSTD)"
-    )
-    tmp.replace(path)
+    for table, order, dest in (("fc", "quantile", path), ("fct", "category", path.with_name(config.TRENDS.name))):
+        tmp = dest.with_suffix(".parquet.tmp")
+        con.execute(
+            f"COPY (SELECT * FROM {table} ORDER BY source, reference_date, geo, horizon, {order}) "
+            f"TO '{tmp}' (FORMAT PARQUET, COMPRESSION ZSTD)"
+        )
+        tmp.replace(dest)
+
+
+def _insert_trends(con: duckdb.DuckDBPyConnection, rows: list[tuple]) -> None:
+    if rows:
+        con.executemany(f"INSERT INTO fct VALUES ({', '.join('?' * 9)})", rows)
 
 
 def update(con: duckdb.DuckDBPyConnection, today: date, http: httpx.Client | None = None) -> int:
@@ -171,12 +212,40 @@ def update(con: duckdb.DuckDBPyConnection, today: date, http: httpx.Client | Non
                 rows = parse(hub, resp.content, sha)
                 if rows:
                     con.executemany(f"INSERT INTO fc VALUES ({', '.join('?' * 10)})", rows)
+                    _insert_trends(con, parse_trend(hub, resp.content, sha))
                     added += 1
                     log.info("%s %s: %d quantile rows", hub.source, ref, len(rows))
+        added += backfill_trends(con, http)
     finally:
         if own:
             http.close()
     return added
+
+
+def backfill_trends(con: duckdb.DuckDBPyConnection, http: httpx.Client) -> int:
+    """Fetch the trend rows of FluSight rounds stored before trends.parquet existed.
+    Uses the raw copy when this run has one, else the hub. Returns rounds filled."""
+    hub = next(h for h in HUBS if h.source == "flusight")
+    missing = [r[0] for r in con.execute("""
+        SELECT DISTINCT reference_date FROM fc WHERE source = 'flusight'
+        EXCEPT SELECT DISTINCT reference_date FROM fct WHERE source = 'flusight' ORDER BY 1
+    """).fetchall()]
+    filled = 0
+    for ref in missing:
+        raw = config.RAW / "hubs" / hub.source / f"{ref.isoformat()}.csv"
+        if raw.exists():
+            body = raw.read_bytes()
+        else:
+            resp = http.get(hub.url(ref))
+            if resp.status_code == 404:
+                continue
+            body = resp.raise_for_status().content
+        rows = parse_trend(hub, body, hashlib.sha256(body).hexdigest())
+        _insert_trends(con, rows)
+        filled += bool(rows)
+    if missing:
+        log.info("trend backfill: %d of %d FluSight rounds", filled, len(missing))
+    return filled
 
 
 def as_of_sql(as_of: date | None, source: str) -> str:

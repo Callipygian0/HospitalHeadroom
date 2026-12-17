@@ -46,6 +46,8 @@ jobs:
             gh release download "$tag" --pattern observations.parquet --pattern forecasts.parquet --dir data/staged
             # The forecast ledger: every outlook we have published. Absent before it existed.
             gh release download "$tag" --pattern ledger.parquet --dir data/staged || echo "No ledger in $tag yet: starting one."
+            # FluSight rate-trend probabilities. Absent before v1.1: the run backfills them from the hub.
+            gh release download "$tag" --pattern trends.parquet --dir data/staged || echo "No trends in $tag yet: backfilling."
           else
             echo "No previous release: starting a fresh store."
           fi
@@ -65,7 +67,7 @@ jobs:
           files=(data/raw/$id/*)   # empty on forecast-only runs
           if [ "${{ steps.pipe.outputs.exit }}" = "0" ]; then
             # Also freeze what the site showed: the outlook files and the running ledger.
-            published=(data/staged/ledger.parquet data/marts/outlook*.json)   # nullglob: missing files drop out
+            published=(data/staged/ledger.parquet data/staged/trends.parquet data/marts/outlook*.json)   # nullglob: missing files drop out
             gh release create "data-$id" "${files[@]}" data/staged/observations.parquet data/staged/forecasts.parquet \
               "${published[@]}" \
               --title "Data snapshot $id" --notes "Gates: ${{ steps.pipe.outputs.gate_status }}" --latest

@@ -16,6 +16,10 @@ data/signals/<XX>.json:
                         Headroom's "at least" chance of passing the threshold within
                         N weeks, as the site would have shown it; null when no
                         CDC flu forecast was published (before Oct 2023, summers)
+    trend               {"0"|"1"|"2"|"3": [% or null]} CDC FluSight ensemble's chance that
+                        the state's weekly flu admission rate rises ("increase" or
+                        "large increase") from the last reported week to N weeks after
+                        the decision date; from the round published that week
     actual.weeks / actual.occupancy   what happened, for scoring surges
 Weeks in the voluntary-reporting gap (May-Nov 2024) are null throughout.
 """
@@ -100,6 +104,20 @@ def _chances(con: duckdb.DuckDBPyConnection, ref: date) -> dict[str, dict]:
     return out
 
 
+TREND_HORIZONS = (0, 1, 2, 3)
+
+
+def _trends(con: duckdb.DuckDBPyConnection) -> dict[tuple[str, date, int], float]:
+    """P(rate rises) per (geo, FluSight round, horizon). Empty if fct is absent."""
+    if not con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'fct'").fetchone()[0]:
+        return {}
+    rows = con.execute("""
+        SELECT geo, reference_date, horizon, sum(value) FILTER (category IN ('increase', 'large_increase'))
+        FROM fct WHERE source = 'flusight' GROUP BY ALL
+    """).fetchall()
+    return {(g, r, h): min(1.0, max(0.0, p)) for g, r, h, p in rows if p is not None}
+
+
 def build(con: duckdb.DuckDBPyConnection, out: Path, today: date, states: tuple[str, ...] | None = None) -> int:
     """Write data/signals/<XX>.json for every state (and US). `con` holds obs and fc."""
     states = states or (*config.STATES, "US")
@@ -116,7 +134,8 @@ def build(con: duckdb.DuckDBPyConnection, out: Path, today: date, states: tuple[
             t0 = d - timedelta(days=DATA_LAG_DAYS)
             if d in rounds and not _in_gap(t0) and not _in_gap(t0 - timedelta(days=7 * model.CAPACITY_LAG_WEEKS)):
                 chance[d] = _chances(con, d)
-        log.info("signals: %d decision dates, %d with forecasts", len(dates), len(chance))
+        trend = _trends(con)
+        log.info("signals: %d decision dates, %d with forecasts, %d trend values", len(dates), len(chance), len(trend))
     finally:
         con.execute("DROP VIEW IF EXISTS obs")
         con.execute("ALTER TABLE obs_store RENAME TO obs")
@@ -147,6 +166,7 @@ def build(con: duckdb.DuckDBPyConnection, out: Path, today: date, states: tuple[
                 }
                 for th in CHANCE_THRESHOLDS
             },
+            "trend": {str(h): [pct(trend.get((geo, d, h))) for d in dates] for h in TREND_HORIZONS},
             "actual": {
                 "weeks": [w.isoformat() for w in actual_weeks],
                 "occupancy": [None if _in_gap(w) else pct((weekly.get((geo, w)) or {}).get("occ")) for w in actual_weeks],

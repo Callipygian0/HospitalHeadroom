@@ -89,3 +89,15 @@ test("a plan that was on long before a surge is 'already on', not long warning",
   assert.equal(r.surges[0].alreadyOn, true);
   assert.equal(r.summary.medianLead, null);
 });
+
+test("trend condition reads the FluSight horizon and starts scoring with the forecast archive", () => {
+  const dates = ["2023-09-23", "2023-09-30", "2023-10-07", "2023-10-14"];
+  const sig = { decision_dates: dates, occupancy: [80, 80, 80, 80], growth: {}, chance: {},
+    trend: { "1": [null, null, 70, 40], "0": [90, 90, 90, 90] } };
+  const plan = { join: "all", minWeeks: 1, standDown: { gap: 0, weeks: 1 },
+    conditions: [{ signal: "trend", horizon: 1, op: ">=", value: 60 }] };
+  assert.equal(E.scoreStart(plan), E.CHANCE_FROM);
+  assert.deepEqual(E.replay(sig, plan, 85).firings, [2]);  // horizon 1 only; before the archive it can't fire
+  const sigNoTrend = { ...sig, trend: undefined };
+  assert.doesNotThrow(() => E.replay(sigNoTrend, plan, 85));
+});
