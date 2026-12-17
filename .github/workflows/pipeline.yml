@@ -103,7 +103,7 @@ jobs:
       - name: Assemble site
         if: steps.pipe.outputs.exit == '0' && steps.pipe.outputs.changed == 'true'
         run: |
-          mkdir -p _site && cp -r site/. _site/ && cp -r data/marts _site/data
+          mkdir -p _site && cp -r site/. _site/ && cp -r data/marts _site/data && rm -rf _site/tests
 
       - uses: actions/upload-pages-artifact@v3
         if: steps.pipe.outputs.exit == '0' && steps.pipe.outputs.changed == 'true'

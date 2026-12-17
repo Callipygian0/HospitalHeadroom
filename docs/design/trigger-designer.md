@@ -1,6 +1,6 @@
 # Trigger Designer (M3): design note
 
-*Draft, 2026-12-17. For Maria's decisions; nothing is built until they are made.*
+*2026-12-17. All four decisions accepted by Maria on 2026-12-17.*
 
 ## What it is (plan v0.3, §3–4, §6)
 
@@ -57,7 +57,7 @@ often revised, figures. True vintages need the Delphi API (free key, Maria's
 to request). Ship now with a clear label; switch to vintages when the key
 arrives and say so in the decision log.
 
-### 4. Where it runs — recommended
+### 4. Where it runs — **Accepted** (Maria, 2026-12-17)
 The pipeline precomputes each state's weekly signal series, as known at the
 time, into `data/signals/<state>.json` (about 100 KB per state). The browser
 evaluates rules and scores them instantly, so users can change thresholds and
