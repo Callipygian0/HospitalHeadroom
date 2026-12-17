@@ -18,7 +18,7 @@ function sig(occ, chance) {
     actual: { weeks: dates, occupancy: occ },
   };
 }
-const plan = (over) => ({ join: "all", minWeeks: 1, surgeLine: 90, standDown: { below: 85, weeks: 2 },
+const plan = (over) => ({ join: "all", minWeeks: 1, surgeMode: "fixed", surgeLine: 90, surgeTop: 10, standDown: { gap: 5, weeks: 2 },
   conditions: [{ signal: "occupancy", op: ">=", value: 86 }], ...over });
 
 //            0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
@@ -60,4 +60,32 @@ test("unknown values never fire; any-of joins", () => {
 test("plans survive the URL", () => {
   const p = plan({ name: "Plan B — élective" });
   assert.deepEqual(E.decode(E.encode(p)), p);
+});
+
+test("relative surge line: the state's busiest weeks", () => {
+  // 16 weeks; top 10% = the 2 busiest (92, 91) -> line 91
+  const s = sig(OCC);
+  s.decision_dates = s.decision_dates.map((d) => d);  // dates start 2023-10-07, after HISTORY_FROM
+  assert.equal(E.surgeLine(s, plan({ surgeMode: "relative", surgeTop: 10 })), 91);
+  const r = E.score(s, plan({ surgeMode: "relative", surgeTop: 10 }));
+  assert.equal(r.line, 91);
+  assert.equal(r.summary.surges, 1);
+  assert.equal(r.surges[0].start, s.actual.weeks[5]);
+  // stand-down is relative to the line: below 86 for 2 weeks
+  assert.deepEqual(r.replay.standdowns, [12]);  // known 84, 83 at weeks 11-12: below 91 - 5
+});
+
+test("a short dip doesn't split a surge", () => {
+  const occ = [80, 80, 91, 92, 85, 86, 93, 80, 80, 80, 80, 92, 80, 80];
+  const S = E.surges(sig(occ), 90, "2000-01-01");
+  assert.equal(S.length, 2);  // weeks 2-6 (dip of 2 weeks), then week 11 after a 4-week gap
+  assert.equal(S[0].peak, 93);
+});
+
+test("a plan that was on long before a surge is 'already on', not long warning", () => {
+  const occ = [86, 86, 86, 86, 86, 86, 86, 86, 86, 86, 86, 86, 86, 86, 91, 80];
+  const r = E.score(sig(occ), plan({ conditions: [{ signal: "occupancy", op: ">=", value: 85 }] }));
+  assert.equal(r.surges[0].caught, true);
+  assert.equal(r.surges[0].alreadyOn, true);
+  assert.equal(r.summary.medianLead, null);
 });

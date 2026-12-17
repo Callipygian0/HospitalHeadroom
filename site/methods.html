@@ -101,7 +101,7 @@
     <div class="brand"><a href="./" style="color:inherit;text-decoration:none">Headroom</a><span class="star" aria-hidden="true">★</span><small>HospitalHeadroom.org</small></div>
     <nav aria-label="Main">
       <a href="./">Outlook</a>
-      <a aria-disabled="true" title="Coming soon">Trigger Designer</a>
+      <a href="trigger.html">Trigger Designer</a>
       <a aria-disabled="true" title="Coming soon">Backtest</a>
       <a href="methods.html" aria-current="page">Methods</a>
     </nav>
@@ -222,6 +222,12 @@
 <h2>Flu strains (context only)</h2>
 <p>The "Flu strains" map shows which flu viruses state public health labs are finding this season, from <a href="https://gis.cdc.gov/grasp/fluview/fluportaldashboard.html">CDC FluView</a>: the share of typed specimens that are A(H1N1)pdm09, A(H3N2) or B, season to date. A state is coloured by its most common strain if that strain is at least 60% of typed specimens, "mixed" otherwise, and left blank under 20 typed specimens. New York City and Los Angeles, which FluView reports separately, are counted in their states. A(H5) bird flu detections are shown as counts with a link to CDC.</p>
 <p>The strain mix is <strong>not used in the outlook</strong>. Across 231 state-seasons since 2022, a state's A(H3N2) share did not predict how long flu patients stayed or how full beds got within a season (<a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/findings/2026-12-17-flu-strains.md">findings</a>). Any effect of a harsher strain already shows in CDC's admission forecasts and in today's bed counts, which the outlook starts from.</p>
+
+<h2 id="triggers">Trigger Designer</h2>
+<p>The <a href="trigger.html">Trigger Designer</a> replays a surge-plan rule week by week over past seasons, for any state. Each week it sees only what a planner could have known then: hospital data from two weeks earlier, and CDC's forecasts as published. It uses later-corrected figures rather than the first ones reported, which can flatter results a little; first-reported figures (from Delphi's archive) will replace them later.</p>
+<p>A rule has up to four conditions, joined by "all" or "any": beds occupied, the week-on-week change in admissions, or Headroom's own "at least" chance of passing a level within 1–3 weeks (available from the 2023–24 season, when CDC's forecast archive begins). It can require the conditions to hold for 1–3 weeks in a row, and it stands down once beds have been a set number of points below the surge line for 1–3 weeks.</p>
+<p><strong>What counts as a surge.</strong> Statewide occupancy rarely reaches a fixed level such as 90%: since October 2022 that happened in only two states, even though individual hospitals were often full. So, by default, a surge is a run of weeks in the state's own busiest 10% since October 2022 (a fixed level can be chosen instead). A dip below the line of one or two weeks does not end a surge. The line is computed from the whole history, but only to define what counted as a surge; the rule never sees it.</p>
+<p><strong>Scoring.</strong> A surge is <em>caught</em> if the plan was on when it began, or started in the 4 weeks before; if the plan had been on for more than 8 weeks it is counted as "already on" rather than as warning time. A start is a <em>false alarm</em> if no surge followed within 4 weeks. Weeks in effect show the cost: a plan that is always on catches everything.</p>
 
 <h2>Known gaps</h2>
 <ul>

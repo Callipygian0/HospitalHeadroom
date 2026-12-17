@@ -39,6 +39,14 @@ weeks at or above it. For each plan:
 - **False alarm**: a firing with no surge starting within 4 weeks.
 - **Weeks in effect**: weeks between firing and stand-down, out of the season.
 
+**Amended** (Maria, 2026-12-17), after building it: statewide occupancy almost
+never reaches 90% (7 surges since Oct 2022, in 2 states; the median state's
+highest week was 82%). Default is now each state's own busiest 10% of weeks
+since October 2022, with a fixed level as an option. Runs separated by a dip of
+1–2 weeks count as one surge; a plan on for more than 8 weeks before a surge
+counts as "already on", not as warning time; stand-down is set in points below
+the surge line.
+
 Alternative: score against each season's peak. Rejected: every season has a
 peak, even a mild one, so plans would be rewarded for firing in calm years.
 

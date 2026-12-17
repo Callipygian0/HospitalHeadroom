@@ -28,6 +28,7 @@
       --line: #ece6dc; --warn-border: #ece6dc; --on: rgba(157, 182, 227, 0.17);
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--surface-0); color: var(--text-primary); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
   h1, h2, .brand, .warn, .big, footer strong { font-family: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif; }
   a { color: var(--accent); }
@@ -111,7 +112,7 @@
       <p class="sub">Write a rule for when a hospital surge plan should start, then see how it would have done in past seasons.</p>
       <div class="presets" aria-label="Example plans">
         <button type="button" data-preset="beds">Example: beds 85%+</button>
-        <button type="button" data-preset="chance">Example: outlook 40%+</button>
+        <button type="button" data-preset="chance">Example: outlook 30%+</button>
         <button type="button" data-preset="growth">Example: admissions rising</button>
       </div>
 
@@ -131,13 +132,16 @@
 
       <fieldset>
         <legend>Stand down when</legend>
-        <div class="row"><label for="sd-below">beds occupied are below</label> <input id="sd-below" type="number" min="50" max="100" step="1" value="85">%
+        <div class="row"><label for="sd-gap">beds occupied are more than</label> <input id="sd-gap" type="number" min="0" max="20" step="1" value="5"> points below the surge line
           <label for="sd-weeks">for</label> <select id="sd-weeks"><option>1</option><option selected>2</option><option>3</option></select> week(s) in a row.</div>
       </fieldset>
 
       <fieldset>
         <legend>Score it against</legend>
-        <div class="row"><label for="line">Surge line: beds occupied at or above</label> <input id="line" type="number" min="70" max="100" step="1" value="90">%</div>
+        <div class="row">A surge is <span class="seg" role="group" aria-label="Surge line">
+          <button type="button" data-mode="relative" aria-pressed="true">this state's busiest weeks</button><button type="button" data-mode="fixed" aria-pressed="false">a fixed level</button></span></div>
+        <div class="row" id="row-rel"><label for="top">the busiest</label> <select id="top"><option value="5">5%</option><option value="10" selected>10%</option><option value="20">20%</option></select> of weeks since October 2022, for the state you pick.</div>
+        <div class="row" id="row-fix" hidden><label for="line">beds occupied at or above</label> <input id="line" type="number" min="70" max="100" step="1" value="90">%</div>
         <div class="row"><label for="geo">State</label> <select id="geo"></select></div>
       </fieldset>
       <div class="row"><button type="button" class="primary" id="share">Copy link to this plan</button> <span class="note" id="share-note" role="status"></span></div>
@@ -147,6 +151,7 @@
       <h2 id="res-title">How it would have done</h2>
       <p class="sub" id="res-sub">Loading…</p>
       <div class="tiles" id="tiles"></div>
+      <p class="note" id="hint" role="status"></p>
       <svg id="chart" viewBox="0 0 640 250" role="img" aria-label="Bed occupancy over time, with the weeks the plan was in effect"></svg>
       <div class="legend" id="legend"></div>
       <table id="surges"><caption>Surges (weeks at or above the surge line)</caption><thead><tr><th scope="col">Started</th><th scope="col">Weeks</th><th scope="col">Peak</th><th scope="col">Plan</th></tr></thead><tbody></tbody></table>
@@ -159,7 +164,8 @@
       </details>
       <p class="note"><strong>How this is replayed.</strong> Each week uses only what a planner could have known then: hospital data from two weeks earlier, and CDC forecasts as published.
         It uses later-corrected figures rather than the first ones reported, so results may be a little flattering. Rules that use Headroom's outlook can only be scored from the 2023–24 season, when CDC's forecast archive begins.
-        A surge counts as <em>caught</em> if the plan was on, or started, in the 4 weeks before it began; a start counts as a <em>false alarm</em> if no surge followed within 4 weeks.
+        By default a surge is a run of weeks in the state's own busiest 10% since October 2022: statewide figures rarely reach a fixed level like 90%, even when many hospitals are full.
+        A dip below the line of one or two weeks (such as the Christmas lull) doesn't end a surge. That line uses the whole history, but only to define what counted as a surge; the plan itself never sees it. A surge counts as <em>caught</em> if the plan was on, or started, in the 4 weeks before it began; a start counts as a <em>false alarm</em> if no surge followed within 4 weeks.
         CDC's Rt trend can't be replayed yet (our copy only goes back to September 2026). See <a href="methods.html#triggers">Methods</a>.</p>
     </section>
   </div>
@@ -183,10 +189,10 @@ const SVGNS = "http://www.w3.org/2000/svg";
 const VIRUS = { resp: "flu, COVID-19 and RSV", flu: "flu", covid: "COVID-19", rsv: "RSV" };
 const PRESETS = {
   beds: { name: "Beds 85%+", join: "all", minWeeks: 1, conditions: [{ signal: "occupancy", op: ">=", value: 85 }] },
-  chance: { name: "Outlook 40%+", join: "all", minWeeks: 1, conditions: [{ signal: "chance", threshold: 90, window: 2, op: ">=", value: 40 }] },
+  chance: { name: "Outlook 30%+", join: "all", minWeeks: 1, conditions: [{ signal: "chance", threshold: 85, window: 2, op: ">=", value: 30 }] },
   growth: { name: "Admissions rising", join: "all", minWeeks: 2, conditions: [{ signal: "growth", virus: "resp", op: ">=", value: 15 }, { signal: "occupancy", op: ">=", value: 80 }] },
 };
-const DEFAULT = { geo: "US", surgeLine: 90, standDown: { below: 85, weeks: 2 }, ...PRESETS.beds };
+const DEFAULT = { geo: "US", surgeMode: "relative", surgeTop: 10, surgeLine: 90, standDown: { gap: 5, weeks: 2 }, ...PRESETS.beds };
 let plan = null; const cache = {};
 
 const fmt = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -206,8 +212,10 @@ function sanitise(p) {  // plans arrive from links: keep only what the engine un
     geo: NAMES[p.geo] ? p.geo : "US",
     join: p.join === "any" ? "any" : "all",
     minWeeks: Math.round(clamp(p.minWeeks, 1, 3, 1)),
+    surgeMode: p.surgeMode === "fixed" ? "fixed" : "relative",
+    surgeTop: [5, 10, 20].includes(+p.surgeTop) ? +p.surgeTop : 10,
     surgeLine: clamp(p.surgeLine, 70, 100, 90),
-    standDown: { below: clamp(p.standDown && p.standDown.below, 50, 100, 85), weeks: Math.round(clamp(p.standDown && p.standDown.weeks, 1, 3, 2)) },
+    standDown: { gap: clamp(p.standDown && p.standDown.gap, 0, 20, 5), weeks: Math.round(clamp(p.standDown && p.standDown.weeks, 1, 3, 2)) },
     conditions: conds.length ? conds : [{ signal: "occupancy", op: ">=", value: 85 }],
   };
 }
@@ -241,8 +249,10 @@ function renderForm() {
   $("name").value = plan.name;
   $("conds").innerHTML = plan.conditions.map(condRow).join("");
   document.querySelectorAll("[data-join]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.join === plan.join));
-  $("minw").value = plan.minWeeks; $("sd-below").value = plan.standDown.below; $("sd-weeks").value = plan.standDown.weeks;
-  $("line").value = plan.surgeLine; $("geo").value = plan.geo;
+  $("minw").value = plan.minWeeks; $("sd-gap").value = plan.standDown.gap; $("sd-weeks").value = plan.standDown.weeks;
+  $("line").value = plan.surgeLine; $("top").value = plan.surgeTop; $("geo").value = plan.geo;
+  document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === plan.surgeMode));
+  $("row-rel").hidden = plan.surgeMode !== "relative"; $("row-fix").hidden = plan.surgeMode !== "fixed";
   $("add").disabled = plan.conditions.length >= 4;
 }
 $("conds").addEventListener("change", (e) => {
@@ -258,12 +268,13 @@ $("conds").addEventListener("click", (e) => {
 });
 $("add").addEventListener("click", () => { plan.conditions.push({ signal: "occupancy", op: ">=", value: 85 }); renderForm(); update(); });
 document.querySelectorAll("[data-join]").forEach((b) => b.addEventListener("click", () => { plan.join = b.dataset.join; renderForm(); update(); }));
+document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { plan.surgeMode = b.dataset.mode; renderForm(); update(); }));
 document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
   plan = sanitise({ ...plan, ...JSON.parse(JSON.stringify(PRESETS[b.dataset.preset])) }); renderForm(); update();
 }));
 $("name").addEventListener("input", () => { plan.name = $("name").value.slice(0, 60); savePlan(); });
-for (const [id, set] of [["minw", (v) => plan.minWeeks = +v], ["sd-below", (v) => plan.standDown.below = +v], ["sd-weeks", (v) => plan.standDown.weeks = +v],
-                         ["line", (v) => plan.surgeLine = +v], ["geo", (v) => plan.geo = v]]) {
+for (const [id, set] of [["minw", (v) => plan.minWeeks = +v], ["sd-gap", (v) => plan.standDown.gap = +v], ["sd-weeks", (v) => plan.standDown.weeks = +v],
+                         ["line", (v) => plan.surgeLine = +v], ["top", (v) => plan.surgeTop = +v], ["geo", (v) => plan.geo = v]]) {
   $(id).addEventListener("change", (e) => { set(e.target.value); plan = sanitise(plan); renderForm(); update(); });
 }
 $("share").addEventListener("click", async () => {
@@ -285,19 +296,25 @@ async function update() {
   try { sig = await signals(plan.geo); } catch { $("res-sub").textContent = "Signal history not available yet."; return; }
   const r = E.score(sig, plan);
   const s = r.summary;
-  $("res-sub").textContent = `${NAMES[plan.geo]}, ${fmt(r.from)} to ${fmt(sig.newest_data_week)} · surge line ${plan.surgeLine}% of beds`;
+  const lineText = r.line == null ? "–" : `${r.line.toFixed(1)}% of beds`;
+  $("res-sub").textContent = `${NAMES[plan.geo]}, ${fmt(r.from)} to ${fmt(sig.newest_data_week)} · surge line ${lineText}`
+    + (plan.surgeMode === "relative" ? ` (its busiest ${plan.surgeTop}% of weeks)` : "");
   const tile = (big, lab) => `<div class="tile"><div class="big">${big}</div><div class="lab">${lab}</div></div>`;
   $("tiles").innerHTML = tile(s.surges ? `${s.caught} of ${s.surges}` : "0", s.surges ? "surges caught" : "surges in this period")
     + tile(s.falseAlarms, `false alarm${s.falseAlarms === 1 ? "" : "s"}`)
     + tile(s.medianLead == null ? "–" : `${s.medianLead} wk`, "median warning")
     + tile(`${s.weeksInEffect}`, `of ${s.weeksScored} weeks in effect`);
+  $("hint").textContent = (s.alreadyOn ? `${s.alreadyOn} of the surges caught were caught because the plan was already on from more than ${E.FRESH_WEEKS} weeks before; they don't count towards the warning time. ` : "")
+    + (s.weeksScored && s.weeksInEffect / s.weeksScored > 0.5
+      ? `This plan is on ${Math.round(100 * s.weeksInEffect / s.weeksScored)}% of the time, so it catches surges mostly by staying on. Try a higher level, more weeks in a row, or an earlier stand-down.` : "");
   drawChart(sig, r);
   $("surges").querySelector("tbody").innerHTML = r.surges.length ? r.surges.map((e) => {
     const weeks = Math.round((Date.parse(e.end) - Date.parse(e.start)) / 6048e5) + 1;
-    const how = e.caught ? (e.lead === 0 ? "Caught, same week" : `Caught, ${e.lead} week${e.lead === 1 ? "" : "s"} ahead`)
+    const how = e.alreadyOn ? `Plan already on (since ${fmt(e.since)})`
+      : e.caught ? (e.lead === 0 ? "Caught, same week" : `Caught, ${e.lead} week${e.lead === 1 ? "" : "s"} ahead`)
       : e.lateBy != null ? `Missed: started ${e.lateBy} week${e.lateBy === 1 ? "" : "s"} late` : "Missed";
     return `<tr><td>${fmt(e.start)}</td><td>${weeks}</td><td>${e.peak.toFixed(1)}%</td><td>${how}</td></tr>`;
-  }).join("") : `<tr><td colspan="4">No week reached ${plan.surgeLine}% in this period.</td></tr>`;
+  }).join("") : `<tr><td colspan="4">No week reached the surge line in this period.</td></tr>`;
   $("fires").querySelector("tbody").innerHTML = r.firings.length ? r.firings.map((f) =>
     `<tr><td>${fmt(f.date)}</td><td>${f.pending ? "Too recent to judge" : f.falseAlarm ? "False alarm: no surge within 4 weeks" : "Surge within 4 weeks (or already under way)"}</td></tr>`).join("")
     : `<tr><td colspan="2">The plan never started.</td></tr>`;
@@ -310,7 +327,8 @@ function drawChart(sig, r) {
   const pts = sig.actual.weeks.map((w, i) => [Date.parse(w), sig.actual.occupancy[i]]).filter(([t]) => t >= from && t <= to);
   const vals = pts.map((p) => p[1]).filter((v) => v != null);
   if (!vals.length) return;
-  let yMin = Math.floor(Math.min(...vals, plan.surgeLine, plan.standDown.below) / 5) * 5 - 5, yMax = Math.ceil(Math.max(...vals, plan.surgeLine) / 5) * 5 + 2;
+  const line = r.line; if (line == null) return;
+  let yMin = Math.floor(Math.min(...vals, line - plan.standDown.gap) / 5) * 5 - 5, yMax = Math.ceil(Math.max(...vals, line) / 5) * 5 + 2;
   const X = (t) => M.l + (t - from) / Math.max(1, to - from) * (W - M.l - M.r);
   const Y = (v) => H - M.b - (v - yMin) / (yMax - yMin) * (H - M.t - M.b);
   const el = (tag, a, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
@@ -331,8 +349,7 @@ function drawChart(sig, r) {
     el("line", { x1: X(t), x2: X(t), y1: M.t, y2: H - M.b, stroke: cssVar("--border"), "stroke-dasharray": "2 3" });
     el("text", { x: X(t) + 3, y: H - 8 }, `${y}–${String(y + 1).slice(2)}`);
   }
-  el("line", { x1: M.l, x2: W - M.r, y1: Y(plan.surgeLine), y2: Y(plan.surgeLine), stroke: cssVar("--flag-red"), "stroke-width": 1.5, "stroke-dasharray": "6 4" });
-  el("text", { x: W - M.r - 2, y: Y(plan.surgeLine) - 5, "text-anchor": "end", style: `fill:${cssVar("--flag-red")}` }, `Surge line ${plan.surgeLine}%`);
+  el("line", { x1: M.l, x2: W - M.r, y1: Y(line), y2: Y(line), stroke: cssVar("--flag-red"), "stroke-width": 1.5, "stroke-dasharray": "6 4" });
   // occupancy line, broken where data is missing
   let seg = [];
   const flush = () => { if (seg.length > 1) el("polyline", { points: seg.join(" "), fill: "none", stroke: cssVar("--line"), "stroke-width": 2, "stroke-linejoin": "round" }); seg = []; };
@@ -362,6 +379,7 @@ function drawChart(sig, r) {
   hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); $("tip").hidden = true; });
   const sw = (inner) => `<svg width="18" height="12" aria-hidden="true">${inner}</svg>`;
   $("legend").innerHTML = `<span>${sw(`<line x1="0" x2="18" y1="6" y2="6" stroke="${cssVar("--line")}" stroke-width="2"/>`)}Beds occupied (what happened)</span>`
+    + `<span>${sw(`<line x1="0" x2="18" y1="6" y2="6" stroke="${cssVar("--flag-red")}" stroke-width="1.5" stroke-dasharray="4 3"/>`)}Surge line (${line.toFixed(1)}%)</span>`
     + `<span>${sw(`<rect width="18" height="12" fill="${cssVar("--on")}"/>`)}Plan in effect</span>`
     + `<span>${sw(`<path d="M3,1 L15,1 L9,10 Z" fill="${cssVar("--accent")}"/>`)}Plan started</span>`
     + `<span>${sw(`<path d="M3,1 L15,1 L9,10 Z" fill="none" stroke="${cssVar("--accent")}" stroke-width="1.5"/>`)}False alarm</span>`
