@@ -7,11 +7,11 @@ interprets data, so raw snapshots stay byte-for-byte what the source served.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-
 from urllib.parse import urlencode
 
 import httpx
@@ -57,6 +57,33 @@ def _socrata(name: str, dataset_id: str, required: bool) -> Source:
     )
 
 
+FLUVIEW = "https://gis.cdc.gov/flu2"
+
+
+@dataclass(frozen=True)
+class FluViewSource(Source):
+    """CDC FluView public health laboratory results by state, season to date:
+    influenza A(H1N1)pdm09, A(H3), B and A(H5) counts. FluView has no public
+    API document; these are the endpoints its own dashboard calls. Saved as one
+    JSON file holding the current season's metadata and the state data."""
+
+    def fetch(self, client: httpx.Client) -> bytes:
+        init = client.get(f"{FLUVIEW}/GetPhase02InitApp", params={"appVersion": "Public"}).raise_for_status().json()
+        season = max((x for x in init["seasons"] if x.get("enabled")), key=lambda x: x["seasonid"])
+        data = client.post(
+            f"{FLUVIEW}/PostPhase02WHOGetData",
+            json={"AppVersion": "Public", "SeasonID": season["seasonid"], "RegionTypeID": 5, "RegionID": 0},
+        ).raise_for_status().json()
+        out = {
+            "season": {k: season[k] for k in ("seasonid", "label")},
+            "viruslist": init["viruslist"],
+            "states": [{k: x[k] for k in ("stateid", "statename", "statefips")} for x in init["states"]],
+            "mmwr": data.get("mmwr", []),
+            "data": data["WHO_Virus_Counts_Summary_Cumulative"],
+        }
+        return json.dumps(out).encode()
+
+
 SOURCES: tuple[Source, ...] = (
     # Weekly Hospital Respiratory Data (HRD): final weekly release.
     _socrata("nhsn", "ua7e-t2fy", required=True),
@@ -74,6 +101,15 @@ SOURCES: tuple[Source, ...] = (
             "$order": "origin_date,state_code,disease",
         }),
         freshness_url=f"{SOCRATA}/api/views/ahfs-x44r.json",
+        required=False,
+    ),
+    # CDC FluView: flu strain mix from state public health labs, season to
+    # date. Context for the site only; not used by the model (decision log).
+    FluViewSource(
+        name="fluview_strains",
+        filename="fluview_strains.json",
+        url=f"{FLUVIEW}/PostPhase02WHOGetData",
+        freshness_url=None,
         required=False,
     ),
     Source(
