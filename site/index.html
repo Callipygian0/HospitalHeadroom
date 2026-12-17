@@ -209,12 +209,15 @@ function probText(p, floor, ceil) {
   return Math.round(100 * p) + "%";
 }
 
-// Same rule as model.StateOutlook.within(): weeks up to observed_week + 7N.
+// Same rule as model.StateOutlook.window_end(): counted from the forecast's
+// current week (reference date), so N=1 is this week, N=2 this week and next.
 function within(s, thr, n) {
   if (!s || !s.weeks) return null;
   const t = state.data.thresholds.findIndex((x) => Math.abs(x - thr) < 1e-9);
   if (t < 0) return null;
-  const end = new Date(s.observed_week + "T00:00:00Z").getTime() + n * 7 * 864e5;
+  const ref = state.data.forecast_reference_date;
+  const anchor = ref ? new Date(ref + "T00:00:00Z").getTime() : new Date(s.observed_week + "T00:00:00Z").getTime() + 7 * 864e5;
+  const end = anchor + (n - 1) * 7 * 864e5;
   const ps = s.weeks.map((w, i) => [new Date(w + "T00:00:00Z").getTime(), s.exceed[t][i]]).filter(([w]) => w <= end).map(([, p]) => p);
   if (!ps.length) return null;
   return [Math.max(...ps), Math.min(1, ps.reduce((a, b) => a + b, 0))];

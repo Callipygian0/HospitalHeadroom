@@ -126,8 +126,16 @@ class StateOutlook:
             for q, sd in zip(self.occupancy_quantiles, self.sigmas)
         ]
 
+    def window_end(self, n_weeks: int) -> date:
+        """Last target week of "within N weeks". Counted from the forecast's
+        current week (its reference date): N=1 is this week, N=2 this week and
+        next. Not from the last week of hospital data, which can lag the
+        forecast by two weeks or more, leaving the 1-week window empty."""
+        anchor = self.reference_date or (self.observed_week + timedelta(days=7))
+        return anchor + timedelta(days=7 * (n_weeks - 1))
+
     def within(self, threshold: float, n_weeks: int) -> tuple[float, float] | None:
-        horizon_end = self.observed_week + timedelta(days=7 * n_weeks)
+        horizon_end = self.window_end(n_weeks)
         ps = [p for w, p in zip(self.weeks, self.p_exceed(threshold)) if w <= horizon_end]
         return within_bounds(ps)
 

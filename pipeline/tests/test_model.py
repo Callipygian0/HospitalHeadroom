@@ -104,3 +104,21 @@ def test_outlook_as_of_uses_only_forecasts_known_then():
     _synthetic(con)
     assert all(not s.weeks for s in model.outlook(con, as_of=date(2026, 12, 11)).values())
     assert model.outlook(con, as_of=date(2026, 12, 12))["ZZ"].weeks
+
+
+def test_window_counts_from_forecast_week_not_data_week():
+    """Forecast round two weeks ahead of the hospital data (as on 2026-12-17:
+    data to Dec 5, round of Dec 19): "within 1 week" must still hold a week."""
+    s = model.StateOutlook(
+        geo="ZZ", observed_week=date(2026, 12, 5), occupancy_now=0.8, flu_share_now=0.02,
+        non_flu_share=0.78, capacity_beds=1000, los_weeks=0.7, reporting_share=0.9,
+        reference_date=date(2026, 12, 19),
+        weeks=[date(2026, 12, 19) + timedelta(days=7 * h) for h in range(4)],
+        levels=LEVELS, occupancy_quantiles=[[0.70 + 0.02 * i for i in range(len(LEVELS))]] * 4,
+        sigmas=[0.01] * 4,
+    )
+    assert s.window_end(1) == date(2026, 12, 19)
+    assert s.window_end(3) == date(2027, 1, 2)
+    one, two = s.within(0.80, 1), s.within(0.80, 2)
+    assert one is not None and two[1] >= one[1]
+    assert two[1] == pytest.approx(min(1, 2 * one[0]))  # two identical weeks
