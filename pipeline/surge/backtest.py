@@ -87,7 +87,7 @@ def _total_sigma_sql(t0: date) -> str:
 
 
 def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES, seasonal_calendar: bool = True,
-        viruses: tuple[str, ...] = ("flu",), first_round: date | None = None) -> dict:
+        viruses: tuple[str, ...] = ("flu",), first_round: date | None = None, bias_correct: bool = False) -> dict:
     """`con` holds `obs` (the store) and `fc` (forecasts). Returns the scored rows.
 
     viruses=model.VIRUSES scores M2. Rows then also carry the independent
@@ -118,7 +118,8 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
                 f"DATE '1900-01-01' AS issue_date, value, snapshot_id FROM obs_all WHERE target_week <= DATE '{t0}'"
             )
             sig = {r[0]: r[1:] for r in con.execute(_total_sigma_sql(t0)).fetchall()}
-            outlook = model.outlook(con, as_of=ref, seasonal_calendar=seasonal_calendar, viruses=viruses)
+            outlook = model.outlook(con, as_of=ref, seasonal_calendar=seasonal_calendar, viruses=viruses,
+                                    bias_correct=bias_correct)
             for geo in states:
                 s = outlook.get(geo)
                 if not s or not s.weeks or s.occupancy_now is None or s.observed_week != t0:
