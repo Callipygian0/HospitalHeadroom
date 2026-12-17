@@ -10,7 +10,7 @@ reason) when she has decided.
 | 2026-12-17 | Static site + weekly batch pipeline; no server or database | **Accepted** (Maria, 2026-12-17) | [ADR 0001](adr/0001-data-orchestration.md) |
 | 2026-12-17 | Bitemporal, append-only store so backtests see data "as known then" | **Accepted** (Maria, 2026-12-17) | ADR 0001 §1 |
 | 2026-12-17 | GitHub Actions polling twice daily; raw snapshots as GitHub Releases | **Accepted** (Maria, 2026-12-17) | ADR 0001 §3 |
-| 2026-12-17 | Compute every ratio from counts; don't use NHSN's percentage columns (mixed 0–1 / 0–100 scales) | Proposed | [Findings](findings/2026-12-17-phase0-data.md) |
+| 2026-12-17 | Compute every ratio from counts; don't use NHSN's percentage columns (mixed 0–1 / 0–100 scales) | **Accepted** (Maria, 2026-12-17) | [Findings](findings/2026-12-17-phase0-data.md) |
 | 2026-12-17 | Weekly gate: our occupancy must match CDC's published figure within 0.5 pt | Proposed | `validate.py`; passes for all states on first live run |
 | 2026-12-17 | Use beds from a week 2 weeks old as capacity: the newest week is under-reported by ~8–15% | Proposed | Findings, coverage table |
 | 2026-12-17 | Stage the preliminary NHSN release as a separate source (one week fresher) | Proposed | Findings |
