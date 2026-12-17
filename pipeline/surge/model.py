@@ -41,7 +41,7 @@ from statistics import NormalDist
 
 import duckdb
 
-from . import config, forecasts, store
+from . import config, forecasts, seasonal, store
 
 LOS_WINDOW_WEEKS = 8
 LOS_SHRINK_K = 400.0  # admissions; pseudo-count pulling small states to national LoS
@@ -118,6 +118,7 @@ class StateOutlook:
     levels: list[float] = field(default_factory=list)
     occupancy_quantiles: list[list[float]] = field(default_factory=list)  # [week][level], flu uncertainty only
     sigmas: list[float] = field(default_factory=list)  # [week], non-flu baseline uncertainty
+    seasonal_shift: list[float] = field(default_factory=list)  # [week], expected holiday move in non-flu share
     flags: list[str] = field(default_factory=list)
 
     def p_exceed(self, threshold: float) -> list[float]:
@@ -224,18 +225,24 @@ def outlook(
     as_of: date | None = None,
     source: str = "flusight",
     experimental: bool = False,
+    seasonal_calendar: bool = True,
 ) -> dict[str, StateOutlook]:
     """Build the flu outlook for every state. `con` must hold tables obs and fc.
 
     experimental=True is the opt-in "latest data" variant (decision log 6a, 7):
     observations come from CDC's preliminary release (about a week fresher) and
     capacity is the newest week's beds scaled up for hospitals not yet
-    reporting, instead of beds from a matured week."""
+    reporting, instead of beds from a matured week.
+
+    seasonal_calendar=True shifts the non-flu share by its usual holiday
+    movement between the data week and each target week (seasonal.py), and
+    widens its uncertainty by how much that movement varies between years."""
     rows = con.execute(_inputs_sql(as_of, "nhsn_prelim" if experimental else "nhsn")).fetchall()
     nat = next((r for r in rows if r[0] == "US"), None)
     los_nat = (nat[7] / nat[8]) if nat and nat[8] else 0.7  # ~5 days if even national is missing
     sig = {r[0]: [x or 0.0 for x in r[1:]] for r in con.execute(_sigma_sql(as_of)).fetchall()}
     sig_nat = sig.get("US", [0.02, 0.025, 0.025])
+    cal = seasonal.load_series(con, as_of) if seasonal_calendar else None
 
     fc_rows = con.execute(
         f"SELECT geo, reference_date, target_week, quantile, value FROM ({forecasts.as_of_sql(as_of, source)}) "
@@ -272,17 +279,21 @@ def outlook(
         else:
             so.reference_date = ref_date
             state_sig = sig.get(geo)
+            if cal is not None:  # wobble left after removing the holiday calendar
+                state_sig = seasonal.residual_sigmas(cal, geo, t0) or state_sig
             if state_sig is None or not all(state_sig):
                 so.flags.append("baseline_variability_from_national")
                 state_sig = sig_nat
             for wk in sorted(weeks):
                 qs = weeks[wk]
                 k = min(max((wk - t0).days // 7, 1), 3)
+                sh = seasonal.shift(cal.nonresp.get(geo, {}), cal.nonresp.get("US", {}), t0, wk) if cal else seasonal.Shift()
+                so.seasonal_shift.append(sh.mean)
                 so.sigmas.append(max(SIGMA_FLOOR, state_sig[k - 1]))
                 so.weeks.append(wk)
                 so.levels = [q for q, _ in qs]
                 so.occupancy_quantiles.append(
-                    [so.non_flu_share + so.los_weeks * v / so.capacity_beds for _, v in qs]
+                    [so.non_flu_share + sh.mean + so.los_weeks * v / so.capacity_beds for _, v in qs]
                 )
         out[geo] = so
     return out
