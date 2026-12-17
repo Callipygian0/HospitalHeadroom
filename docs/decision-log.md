@@ -7,7 +7,7 @@ reason) when she has decided.
 
 | Date | Decision | Status | Detail |
 |---|---|---|---|
-| 2026-12-17 | Static site + weekly batch pipeline; no server or database | Proposed | [ADR 0001](adr/0001-data-orchestration.md) |
+| 2026-12-17 | Static site + weekly batch pipeline; no server or database | **Accepted** (Maria, 2026-12-17) | [ADR 0001](adr/0001-data-orchestration.md) |
 | 2026-12-17 | Bitemporal, append-only store so backtests see data "as known then" | Proposed | ADR 0001 §1 |
 | 2026-12-17 | GitHub Actions polling twice daily; raw snapshots as GitHub Releases | Proposed | ADR 0001 §3 |
 | 2026-12-17 | Compute every ratio from counts; don't use NHSN's percentage columns (mixed 0–1 / 0–100 scales) | Proposed | [Findings](findings/2026-12-17-phase0-data.md) |
