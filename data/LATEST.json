@@ -1,40 +1,40 @@
 {
-  "snapshot_id": "20261217T2054Z",
-  "published_at": "2026-12-17T20:56:48+00:00",
+  "snapshot_id": "20261217T2204Z",
+  "published_at": "2026-12-17T22:09:15+00:00",
   "sources": {
     "nhsn": {
       "sha256": "101cf41133cd501c1bfcafb723c1ce72e1eec3e8864b4757b3cb0f908afb05cc",
       "bytes": 40145762,
       "source_updated_at": "2026-12-11T13:37:54+00:00",
-      "fetched_at": "2026-12-17T20:54:54+00:00",
+      "fetched_at": "2026-12-17T22:04:33+00:00",
       "error": null
     },
     "nhsn_prelim": {
       "sha256": "47aabcb474d702d6dcf414d97209c39aa36da437e9ed3358f3e6aba37de4bb71",
       "bytes": 41828119,
       "source_updated_at": "2026-12-16T16:57:17+00:00",
-      "fetched_at": "2026-12-17T20:55:02+00:00",
+      "fetched_at": "2026-12-17T22:04:38+00:00",
       "error": null
     },
     "cdc_rt": {
       "sha256": "52e41a8bb5c186c67f3435ebdc79d9476ccdf6891525bb2f41ca254c5dfebac3",
       "bytes": 185863,
       "source_updated_at": "2026-12-11T15:00:17+00:00",
-      "fetched_at": "2026-12-17T20:55:10+00:00",
+      "fetched_at": "2026-12-17T22:05:21+00:00",
       "error": null
     },
     "fluview_strains": {
       "sha256": "b2bd533cb048412cdebd9f0233d8dea55dfddf19b2f06ffd5c1b0efbbcd90a46",
       "bytes": 168417,
       "source_updated_at": null,
-      "fetched_at": "2026-12-17T20:55:10+00:00",
+      "fetched_at": "2026-12-17T22:05:21+00:00",
       "error": null
     },
     "census_population": {
       "sha256": "b8b50bd345d8a5f33d5c8a28c95aeaa0a50971356f000d9b48276a65fd9022a7",
       "bytes": 41378,
       "source_updated_at": null,
-      "fetched_at": "2026-12-17T20:55:11+00:00",
+      "fetched_at": "2026-12-17T22:05:22+00:00",
       "error": null
     }
   },
