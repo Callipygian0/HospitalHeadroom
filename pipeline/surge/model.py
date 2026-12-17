@@ -328,6 +328,116 @@ def scaled_capacity(beds: float | None, reporting: float | None, matured_reporti
     return beds * matured_reporting / reporting
 
 
+DYN_WINDOW_WEEKS = 26
+DYN_SHRINK_K = 400.0  # admissions; pulls small states' census dynamics to national
+DYN_RHO_BOUNDS = (0.0, 0.9)
+
+
+def _fit_dynamics(rows: list[tuple[float, float, float]]) -> tuple[float, float, float] | None:
+    """Least squares for C_t = alpha * A_t + rho * C_{t-1} (no intercept).
+    rows: (A_t, C_{t-1}, C_t). Returns (alpha, rho, total admissions) or None."""
+    if len(rows) < 10:
+        return None
+    saa = sum(a * a for a, _, _ in rows)
+    scc = sum(c * c for _, c, _ in rows)
+    sac = sum(a * c for a, c, _ in rows)
+    sya = sum(a * y for a, _, y in rows)
+    syc = sum(c * y for _, c, y in rows)
+    det = saa * scc - sac * sac
+    if det <= 0:
+        return None
+    alpha = (sya * scc - syc * sac) / det
+    rho = (syc * saa - sya * sac) / det
+    if alpha <= 0 or not (DYN_RHO_BOUNDS[0] <= rho < DYN_RHO_BOUNDS[1]):
+        return None
+    return alpha, rho, sum(a for a, _, _ in rows)
+
+
+@dataclass
+class Dynamics:
+    alpha: float  # share of this week's admissions in this week's mean census
+    rho: float  # share of last week's census still in hospital this week
+    adm_now: float | None  # admissions in the newest data week
+    census_now: float | None  # mean census in the newest data week
+
+
+def census_dynamics(
+    con: duckdb.DuckDBPyConnection, as_of: date | None, source: str = "nhsn"
+) -> dict[str, dict[str, Dynamics]]:
+    """{virus: {geo: Dynamics}}. A stay model that, unlike Little's law, starts
+    from today's census and lets it drain:  C_t = alpha*A_t + rho*C_{t-1},
+    fitted on the 26 weeks to each state's newest occupancy week and shrunk
+    to the national fit by DYN_SHRINK_K admissions. States with no fit use
+    the national one; no national fit means the virus is absent."""
+    metrics = ", ".join(f"'{v}_inpatients', '{v}_admissions'" for v in VIRUSES)
+    rows = con.execute(f"""
+        WITH known AS ({store.as_of_sql(as_of, source=source)}),
+        t0 AS (
+            SELECT geo, max(target_week) AS t0 FROM known
+            WHERE metric = 'inpatient_beds_occupied' AND value IS NOT NULL GROUP BY geo
+        )
+        SELECT k.geo, k.target_week, k.metric, k.value, t0.t0 FROM known k JOIN t0 USING (geo)
+        WHERE k.metric IN ({metrics}) AND k.target_week <= t0.t0
+          AND k.target_week > t0.t0 - INTERVAL {(DYN_WINDOW_WEEKS + 1) * 7} DAY
+    """).fetchall()
+    data: dict[tuple[str, str], dict[date, dict[str, float]]] = {}
+    t0s: dict[str, date] = {}
+    for geo, wk, metric, value, t0 in rows:
+        v, kind = metric.split("_", 1)
+        data.setdefault((v, geo), {}).setdefault(wk, {})[kind] = value
+        t0s[geo] = t0
+    out: dict[str, dict[str, Dynamics]] = {}
+    for v in VIRUSES:
+        fits = {}
+        for (vv, geo), series in data.items():
+            if vv != v:
+                continue
+            triples = []
+            for wk, x in series.items():
+                prev = series.get(wk - timedelta(days=7), {})
+                if x.get("admissions") is not None and x.get("inpatients") is not None and prev.get("inpatients") is not None:
+                    triples.append((x["admissions"], prev["inpatients"], x["inpatients"]))
+            fits[geo] = _fit_dynamics(triples)
+        nat = fits.get("US")
+        if nat is None:
+            continue
+        out[v] = {}
+        for (vv, geo), series in data.items():
+            if vv != v:
+                continue
+            f = fits.get(geo)
+            w = (f[2] / (f[2] + DYN_SHRINK_K)) if f else 0.0
+            alpha = w * f[0] + (1 - w) * nat[0] if f else nat[0]
+            rho = w * f[1] + (1 - w) * nat[1] if f else nat[1]
+            now = series.get(t0s[geo], {})
+            out[v][geo] = Dynamics(alpha, rho, now.get("admissions"), now.get("inpatients"))
+    return out
+
+
+def project_census(dyn: Dynamics, t0: date, weeks: list[date], adm: dict[date, float]) -> list[float] | None:
+    """Mean census in each of `weeks` (after t0) from admissions `adm` by week.
+    A week missing between t0 and the first forecast week (flu forecasts start
+    two weeks after the data) is filled halfway between today's admissions
+    and the first forecast."""
+    if dyn.census_now is None or not weeks:
+        return None
+    first = min(weeks)
+    c, out = dyn.census_now, []
+    wk = t0 + timedelta(days=7)
+    while wk <= max(weeks):
+        a = adm.get(wk)
+        if a is None:
+            if wk < first and dyn.adm_now is not None and first in adm:
+                a = (dyn.adm_now + adm[first]) / 2
+            else:
+                return None
+        c = dyn.alpha * a + dyn.rho * c
+        if wk in weeks:
+            out.append(c)
+        wk += timedelta(days=7)
+    return out
+
+
 BIAS_LOOKBACK_DAYS = 364
 BIAS_MIN_ROUNDS = 8  # fewer matured past rounds than this: no correction
 BIAS_BOUNDS = (0.8, 1.5)
@@ -386,6 +496,7 @@ def outlook(
     seasonal_calendar: bool = True,
     viruses: tuple[str, ...] = ("flu",),
     bias_correct: bool = False,
+    stay_model: str = "little",
 ) -> dict[str, StateOutlook]:
     """Build the flu outlook for every state. `con` must hold tables obs and fc.
 
@@ -409,7 +520,15 @@ def outlook(
 
     bias_correct=True scales each virus's forecast quantiles by its own
     track record (bias_factors), learned only from rounds known by as_of.
-    Experimental: see docs/backtest/2026-12-17-bias.md."""
+    Experimental: see docs/backtest/2026-12-17-bias.md.
+
+    stay_model="little" (M1): beds = average stay x admissions that week.
+    "dynamic": beds start from today's census and drain, C_t = alpha*A_t +
+    rho*C_{t-1} (census_dynamics). Quantiles are carried level by level
+    across weeks (forecast errors assumed to move together over weeks).
+    Experimental: see docs/backtest/2026-12-17-dynamic-stay.md."""
+    if stay_model not in ("little", "dynamic"):
+        raise ValueError("stay_model must be 'little' or 'dynamic'")
     if viruses not in BASELINES:
         raise ValueError(f"viruses must be one of {list(BASELINES)}")
     baseline = BASELINES[viruses]
@@ -430,6 +549,27 @@ def outlook(
                 other_fc[v], other_ref[v] = _load_fc(con, as_of, hub_for[v])
         los_v = los_by_virus(con, as_of, obs_src)
     bias = {v: (bias_factors(con, as_of, hub_for[v], obs_src) if bias_correct else {}) for v in viruses}
+    dyn = census_dynamics(con, as_of, obs_src) if stay_model == "dynamic" else {}
+
+    def beds_parts(v: str, geo: str, t0: date, ref: date | None, by_week: dict[date, list[tuple[float, float]]],
+                   weeks: list[date], los: float, cap: float) -> list[list[float]] | None:
+        """[week][level] beds share for one virus, or None if not available."""
+        if not all(w in by_week for w in weeks):
+            return None
+        levels = [q for q, _ in by_week[weeks[0]]]
+        if any([q for q, _ in by_week[w]] != levels for w in weeks):
+            return None
+        d = dyn.get(v, {}).get(geo)
+        if d is None:
+            return [[los * scale(v, ref, w) * x / cap for _, x in by_week[w]] for w in weeks]
+        per_level = []
+        for i in range(len(levels)):
+            adm = {w: scale(v, ref, w) * x[i][1] for w, x in by_week.items()}
+            path = project_census(d, t0, weeks, adm)
+            if path is None:
+                return [[los * scale(v, ref, w) * x / cap for _, x in by_week[w]] for w in weeks]
+            per_level.append(path)
+        return [[per_level[i][k] / cap for i in range(len(levels))] for k in range(len(weeks))]
 
     def scale(v: str, ref: date | None, wk: date) -> float:
         if not ref:
@@ -476,7 +616,13 @@ def outlook(
             if state_sig is None or not all(state_sig):
                 so.flags.append("baseline_variability_from_national")
                 state_sig = sig_nat
-            for wk in sorted(weeks):
+            wl = sorted(weeks)
+            flu_path = beds_parts("flu", geo, t0, ref_date, weeks, wl, so.los_weeks, so.capacity_beds)
+            other_path = {
+                v: beds_parts(v, geo, t0, other_ref.get(v), other_fc[v].get(geo, {}), wl, so.los_by_virus[v], so.capacity_beds)
+                for v in others
+            }
+            for wi, wk in enumerate(wl):
                 qs = weeks[wk]
                 k = min(max((wk - t0).days // 7, 1), 3)
                 sh = seasonal.shift(cal.calendar(geo), cal.calendar("US"), t0, wk) if cal else seasonal.Shift()
@@ -490,10 +636,12 @@ def outlook(
                 so.levels = [q for q, _ in qs]
                 base = so.non_flu_share + sh.mean
                 b = scale("flu", ref_date, wk)
-                parts = [[so.los_weeks * b * v / so.capacity_beds for _, v in qs]]
+                parts = [flu_path[wi] if flu_path else [so.los_weeks * b * v / so.capacity_beds for _, v in qs]]
                 for v in others:
                     oq = other_fc[v].get(geo, {}).get(wk)
-                    if oq and [q for q, _ in oq] == so.levels:
+                    if other_path[v] and [q for q, _ in oq] == so.levels:
+                        parts.append(other_path[v][wi])
+                    elif oq and [q for q, _ in oq] == so.levels:
                         b = scale(v, other_ref.get(v), wk)
                         parts.append([so.los_by_virus[v] * b * x / so.capacity_beds for _, x in oq])
                     else:  # no forecast for this week: hold today's share
