@@ -49,7 +49,7 @@ peak, even a mild one, so plans would be rewarded for firing in calm years.
   5 points for 2 weeks in a row). The plan's notion of "Plan A / B / C" is
   just several plans side by side.
 
-### 3. Honesty of the replay — recommended: ship pseudo-real-time, label it
+### 3. Honesty of the replay — **Accepted** (Maria, 2026-12-17): ship pseudo-real-time, labelled; switch to Delphi vintages when the key arrives
 Each week is replayed with the data that *would* have been available then
 (hospital data 14 days behind, forecasts as published), as the calibration
 backtest already does. But it uses today's settled values, not the first,
