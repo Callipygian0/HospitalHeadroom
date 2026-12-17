@@ -110,6 +110,9 @@ class StateOutlook:
     capacity_beds: float | None
     los_weeks: float
     reporting_share: float | None
+    # coverage of the week used for capacity: late reports have mostly arrived,
+    # so this, not the newest week's, decides the low-coverage flag
+    reporting_share_matured: float | None = None
     reference_date: date | None = None
     weeks: list[date] = field(default_factory=list)
     levels: list[float] = field(default_factory=list)
@@ -163,7 +166,7 @@ def _inputs_sql(as_of: date | None) -> str:
         GROUP BY w.geo
     )
     SELECT t0.geo, t0.t0, now.beds, now.occ, now.flu_pts, now.reporting,
-           cap.beds AS cap_beds, los.pts, los.adm
+           cap.beds AS cap_beds, los.pts, los.adm, cap.reporting AS cap_reporting
     FROM t0
     JOIN w now ON now.geo = t0.geo AND now.target_week = t0.t0
     LEFT JOIN w cap ON cap.geo = t0.geo AND cap.target_week = t0.t0 - INTERVAL {CAPACITY_LAG_WEEKS * 7} DAY
@@ -216,7 +219,7 @@ def outlook(con: duckdb.DuckDBPyConnection, as_of: date | None = None, source: s
         fc.setdefault(geo, {}).setdefault(wk, []).append((q, v))
 
     out: dict[str, StateOutlook] = {}
-    for geo, t0, beds, occ, flu_pts, reporting, cap_beds, pts, adm in rows:
+    for geo, t0, beds, occ, flu_pts, reporting, cap_beds, pts, adm, cap_reporting in rows:
         los_raw = (pts / adm) if adm else None
         so = StateOutlook(
             geo=geo,
@@ -227,6 +230,7 @@ def outlook(con: duckdb.DuckDBPyConnection, as_of: date | None = None, source: s
             capacity_beds=cap_beds or beds,
             los_weeks=shrunk_los(adm or 0, los_raw, los_nat),
             reporting_share=reporting,
+            reporting_share_matured=cap_reporting,
         )
         if cap_beds is None:
             so.flags.append("capacity_from_latest_week")

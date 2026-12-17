@@ -3,39 +3,401 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Surge Countdown</title>
+<title>Headroom — hospital bed outlook</title>
+<meta name="description" content="Experimental: the chance US hospital beds pass a threshold you choose within 1–3 weeks, built on CDC's official forecasts.">
 <style>
-  body { font: 15px/1.45 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1b2733; }
-  .warn { background: #fdf3e3; border-left: 4px solid #e0a030; padding: .6rem .9rem; }
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-  th, td { padding: .3rem .5rem; border-bottom: 1px solid #e3e7ec; text-align: right; }
+  :root {
+    color-scheme: light;
+    --surface-0: #f6f7f9;
+    --surface-1: #ffffff;
+    --border: #e3e6ea;
+    --text-primary: #191919;
+    --text-secondary: #5f6670;
+    --accent: #1757ac;
+    --nodata: #e4e7eb;
+    --band: rgba(37, 125, 224, 0.18);
+    --line: #191919;
+    --proj: #1757ac;
+    --threshold: #b3261e;
+    --warn-bg: #fdf3e3;
+    --warn-border: #e0a030;
+    --p0: #84b9f3; --p1: #519ced; --p2: #257de0; --p3: #1757ac; --p4: #0e3d7e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-0: #111213; --surface-1: #191919; --border: #2e3135;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #6aabf1;
+      --nodata: #2a2d31; --band: rgba(51, 140, 237, 0.25); --line: #efefef; --proj: #6aabf1;
+      --threshold: #eb6263; --warn-bg: #2b2414; --warn-border: #a8771c;
+      --p0: #1757ac; --p1: #2370cd; --p2: #338ced; --p3: #6aabf1; --p4: #b6d5f8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--accent); }
+  header { background: #13294b; color: #fff; }
+  header .inner { max-width: 74rem; margin: 0 auto; padding: .7rem 1rem; display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+  header .brand { font-weight: 700; font-size: 1.15rem; }
+  header .brand small { font-weight: 400; opacity: .75; margin-left: .5rem; font-size: .8rem; }
+  header nav { margin-left: auto; display: flex; gap: 1.2rem; font-size: .92rem; }
+  header nav a { color: #fff; text-decoration: none; opacity: .65; }
+  header nav a[aria-current="page"] { opacity: 1; border-bottom: 2px solid #5fb3c4; padding-bottom: 2px; }
+  header nav a[aria-disabled="true"] { cursor: default; }
+  main { max-width: 74rem; margin: 0 auto; padding: 1rem; }
+  .warn { background: var(--warn-bg); border-left: 4px solid var(--warn-border); padding: .55rem .85rem; margin: 0 0 1rem; font-size: .9rem; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; }
+  h1 { font-size: 1.15rem; margin: 0 0 .15rem; }
+  h2 { font-size: 1.3rem; margin: 0 0 .4rem; }
+  .sub { color: var(--text-secondary); font-size: .85rem; margin: 0 0 .8rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; margin-bottom: .8rem; font-size: .9rem; }
+  .controls label { display: flex; align-items: center; gap: .5rem; }
+  .controls input[type="range"] { width: 9rem; accent-color: var(--accent); }
+  .thr-value { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.6rem; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: var(--surface-1); color: var(--text-primary); padding: .3rem .7rem; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  #map { width: 100%; height: auto; display: block; }
+  .tile { cursor: pointer; }
+  .tile rect.bg { stroke: var(--surface-1); stroke-width: 2; }
+  .tile:focus { outline: none; }
+  .tile:focus rect.bg, .tile.selected rect.bg { stroke: var(--text-primary); stroke-width: 3; }
+  .tile text { pointer-events: none; font-family: inherit; }
+  .legend { display: flex; flex-wrap: wrap; gap: .35rem .9rem; align-items: center; font-size: .8rem; color: var(--text-secondary); margin-top: .5rem; }
+  .legend .sw { display: inline-block; width: 1.1rem; height: .8rem; border-radius: 3px; vertical-align: -1px; margin-right: .3rem; }
+  .tooltip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+             border-radius: 8px; padding: .45rem .6rem; font-size: .82rem; box-shadow: 0 4px 14px rgba(0,0,0,.15); z-index: 10; max-width: 17rem; }
+  .tooltip[hidden] { display: none; }
+  .stat { display: grid; grid-template-columns: auto 1fr; gap: .15rem .8rem; font-size: .9rem; margin: .5rem 0 .8rem; }
+  .stat dt { color: var(--text-secondary); }
+  .stat dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .headline { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .headline-label { color: var(--text-secondary); font-size: .88rem; }
+  .range-note { font-size: .82rem; color: var(--text-secondary); }
+  .flags { font-size: .82rem; color: var(--text-secondary); padding-left: 1.1rem; margin: .4rem 0 0; }
+  #chart { width: 100%; height: auto; display: block; margin-top: .6rem; }
+  #chart text { font: 11px system-ui, sans-serif; fill: var(--text-secondary); }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
+  th, td { padding: .3rem .45rem; border-bottom: 1px solid var(--border); text-align: right; }
   th:first-child, td:first-child { text-align: left; }
-  .flag { color: #a15c00; font-size: .85em; }
+  th { color: var(--text-secondary); font-weight: 600; }
+  details { margin-top: 1rem; }
+  summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
+  footer { max-width: 74rem; margin: 0 auto; padding: 0 1rem 2rem; color: var(--text-secondary); font-size: .8rem; }
+  .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--warn-border); color: var(--text-primary); background: var(--warn-bg); vertical-align: 2px; }
+  @media (max-width: 520px) {
+    .tile .pv { display: none; }
+    .tile .ab { font-size: 18px; transform: translateY(7px); }
+  }
+  @media (forced-colors: active) { .tile rect.bg { forced-color-adjust: none; } }
 </style>
 </head>
 <body>
-<h1>Surge Countdown</h1>
-<p class="warn" id="disclaimer">Experimental. Not official guidance.</p>
-<p>Placeholder until the pressure map lands (milestone M1). Data: <span id="meta">loading…</span></p>
-<table>
-  <thead><tr><th>State</th><th>Week ending</th><th>Inpatient occupancy</th><th>ICU occupancy</th><th>Respiratory share</th><th>Resp. admissions w/w</th><th>Flags</th></tr></thead>
-  <tbody id="rows"></tbody>
-</table>
+<header>
+  <div class="inner">
+    <div class="brand">Headroom<small>HospitalHeadroom.org</small></div>
+    <nav aria-label="Main">
+      <a href="#" aria-current="page">Outlook</a>
+      <a aria-disabled="true" title="Coming soon">Trigger Designer</a>
+      <a aria-disabled="true" title="Coming soon">Backtest</a>
+      <a aria-disabled="true" title="Coming soon">Methods</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <p class="warn" id="disclaimer">Experimental. Not official guidance. Not for clinical or operational use without local judgement.
+    For the authoritative current picture, see <a href="https://www.cdc.gov/nhsn/psc/hospital-respiratory-dashboard.html">CDC's hospital respiratory data dashboard</a>.</p>
+
+  <div class="layout">
+    <section class="card" aria-labelledby="map-title">
+      <h1 id="map-title">Chance hospital beds pass <span class="thr-text">90%</span> within <span class="win-text">2 weeks</span></h1>
+      <p class="sub"><span id="meta">Loading…</span> <span class="badge" title="Probabilities have not yet been checked against past seasons">Not yet calibrated</span></p>
+      <div class="controls">
+        <label for="thr">Your threshold <input id="thr" type="range" min="70" max="100" step="1" value="90"> <span class="thr-value" id="thr-value">90%</span></label>
+        <span>Within <span class="seg" role="group" aria-label="Time window">
+          <button type="button" data-win="1" aria-pressed="false">1 week</button><button type="button" data-win="2" aria-pressed="true">2 weeks</button><button type="button" data-win="3" aria-pressed="false">3 weeks</button>
+        </span></span>
+      </div>
+      <svg id="map" viewBox="0 0 600 410" role="img" aria-labelledby="map-title"></svg>
+      <div class="legend" id="legend"></div>
+      <details>
+        <summary>Table view of all states</summary>
+        <table id="state-table"><thead><tr><th scope="col">State</th><th scope="col">Occupied now</th><th scope="col">Chance</th><th scope="col">Range</th><th scope="col">Hospitals reporting</th></tr></thead><tbody></tbody></table>
+      </details>
+    </section>
+
+    <section class="card" aria-live="polite" id="panel">
+      <h2 id="p-name">United States</h2>
+      <div class="headline-label" id="p-headline-label"></div>
+      <div class="headline" id="p-headline">–</div>
+      <div class="range-note" id="p-range"></div>
+      <svg id="chart" viewBox="0 0 420 220" role="img" aria-label="Occupancy history and projection"></svg>
+      <dl class="stat" id="p-stats"></dl>
+      <table id="p-weeks"><caption class="sub" style="caption-side: top; text-align: left">Chance of being above your threshold, week by week</caption><thead><tr><th scope="col">Week ending</th><th scope="col">Median projection</th><th scope="col">80% range</th><th scope="col">Chance above</th></tr></thead><tbody></tbody></table>
+      <ul class="flags" id="p-flags"></ul>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p><strong>How to read this.</strong> Flu only, for now: CDC's FluSight ensemble forecasts of flu admissions are converted to beds occupied using each state's estimated length of stay. Everything else in hospital (including COVID-19 and RSV) is held at its current share, with its usual week-to-week variation added.
+    The headline is the lower end of a range: the true chance of crossing at any point in the window lies between the largest single-week chance and the sum of the weekly chances.
+    Hatched states have fewer than 80% of hospitals reporting in the most recent fully reported week.</p>
+  <p>Data: <a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">CDC NHSN Hospital Respiratory Data</a> ·
+    Forecasts: <a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">CDC FluSight ensemble</a> ·
+    Open source, MIT licence. No accounts, no tracking.</p>
+</footer>
+
+<div class="tooltip" id="tip" role="tooltip" hidden></div>
+
 <script>
-const pct = (x) => (x == null ? "–" : (100 * x).toFixed(1) + "%");
-const signed = (x) => (x == null ? "–" : (x > 0 ? "+" : "") + (100 * x).toFixed(0) + "%");
-fetch("data/current.json")
-  .then((r) => r.json())
-  .then((d) => {
-    document.getElementById("disclaimer").textContent = d.disclaimer;
-    document.getElementById("meta").textContent = `latest week ${d.latest_week}, snapshot ${d.snapshot_id ?? "local"}`;
-    const rows = Object.entries(d.states).sort(([a], [b]) => a.localeCompare(b));
-    document.getElementById("rows").innerHTML = rows
-      .map(([geo, s]) => `<tr><td>${geo}</td><td>${s.week}</td><td>${pct(s.occupancy)}</td><td>${pct(s.icu_occupancy)}</td>
-        <td>${pct(s.resp_share)}</td><td>${signed(s.resp_admissions_wow)}</td><td class="flag">${s.flags.join(", ")}</td></tr>`)
-      .join("");
-  })
-  .catch(() => (document.getElementById("meta").textContent = "not yet published"));
+const GRID = [
+  ["AK",0,0],["ME",11,0],
+  ["WI",6,1],["VT",10,1],["NH",11,1],
+  ["WA",1,2],["ID",2,2],["MT",3,2],["ND",4,2],["MN",5,2],["IL",6,2],["MI",7,2],["NY",9,2],["MA",10,2],
+  ["OR",1,3],["NV",2,3],["WY",3,3],["SD",4,3],["IA",5,3],["IN",6,3],["OH",7,3],["PA",8,3],["NJ",9,3],["CT",10,3],["RI",11,3],
+  ["CA",1,4],["UT",2,4],["CO",3,4],["NE",4,4],["MO",5,4],["KY",6,4],["WV",7,4],["VA",8,4],["MD",9,4],["DE",10,4],
+  ["AZ",2,5],["NM",3,5],["KS",4,5],["AR",5,5],["TN",6,5],["NC",7,5],["SC",8,5],["DC",9,5],
+  ["OK",4,6],["LA",5,6],["MS",6,6],["AL",7,6],["GA",8,6],
+  ["HI",0,7],["TX",4,7],["FL",9,7],
+];
+const NAMES = {AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming",US:"United States"};
+const FLAG_TEXT = {
+  no_forecast: "No CDC forecast available for this state this week.",
+  capacity_from_latest_week: "Bed capacity taken from the newest week, which may be under-reported.",
+  flu_census_missing: "Flu inpatient count missing this week.",
+  baseline_variability_from_national: "Week-to-week variation estimated from the national figure (too little state history).",
+};
+const BINS = [0.2, 0.4, 0.6, 0.8];  // probability bin edges
+const SVGNS = "http://www.w3.org/2000/svg";
+const TILE = 46, GAP = 4, X0 = 8, Y0 = 8;
+
+const state = { data: null, thr: 0.90, win: 2, sel: "US", hist: {} };
+const $ = (id) => document.getElementById(id);
+const pct = (x, d = 0) => x == null ? "–" : (100 * x).toFixed(d) + "%";
+const fmtDate = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+function probText(p, floor, ceil) {
+  if (p == null) return "–";
+  if (p <= floor) return "<1%";
+  if (p >= ceil) return ">99%";
+  return Math.round(100 * p) + "%";
+}
+
+// Same rule as model.StateOutlook.within(): weeks up to observed_week + 7N.
+function within(s, thr, n) {
+  if (!s || !s.weeks) return null;
+  const t = state.data.thresholds.findIndex((x) => Math.abs(x - thr) < 1e-9);
+  if (t < 0) return null;
+  const end = new Date(s.observed_week + "T00:00:00Z").getTime() + n * 7 * 864e5;
+  const ps = s.weeks.map((w, i) => [new Date(w + "T00:00:00Z").getTime(), s.exceed[t][i]]).filter(([w]) => w <= end).map(([, p]) => p);
+  if (!ps.length) return null;
+  return [Math.max(...ps), Math.min(1, ps.reduce((a, b) => a + b, 0))];
+}
+
+function binOf(p) { let i = 0; while (i < BINS.length && p >= BINS[i]) i++; return i; }
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function inkFor(hex) {  // dark or light text, whichever contrasts more with the fill
+  const c = hex.replace("#", ""); const [r, g, b] = [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) / 255)
+    .map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (L + 0.05) / 0.05 > 1.05 / (L + 0.05) ? "#191919" : "#ffffff";
+}
+
+function buildMap() {
+  const svg = $("map");
+  const defs = document.createElementNS(SVGNS, "defs");
+  defs.innerHTML = `<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="6" stroke="currentColor" stroke-width="1.6" opacity="0.55"/></pattern>`;
+  svg.appendChild(defs);
+  for (const [abbr, col, row] of GRID) {
+    const g = document.createElementNS(SVGNS, "g");
+    g.setAttribute("class", "tile"); g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.dataset.geo = abbr;
+    const x = X0 + col * (TILE + GAP), y = Y0 + row * (TILE + GAP);
+    g.innerHTML = `<rect class="bg" x="${x}" y="${y}" width="${TILE}" height="${TILE}" rx="5"/>
+      <rect class="hatch" x="${x}" y="${y}" width="${TILE}" height="${TILE}" rx="5" fill="url(#hatch)" visibility="hidden"/>
+      <text class="ab" x="${x + TILE / 2}" y="${y + 20}" text-anchor="middle" font-size="13" font-weight="700">${abbr}</text>
+      <text class="pv" x="${x + TILE / 2}" y="${y + 36}" text-anchor="middle" font-size="11"></text>`;
+    g.addEventListener("click", () => select(abbr));
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(abbr); } });
+    g.addEventListener("mousemove", (e) => showTip(e, abbr));
+    g.addEventListener("mouseleave", hideTip);
+    g.addEventListener("focus", (e) => { const r = g.getBoundingClientRect(); showTip({ clientX: r.right, clientY: r.top }, abbr); });
+    g.addEventListener("blur", hideTip);
+    svg.appendChild(g);
+  }
+  // legend
+  const labels = ["0–20%", "20–40%", "40–60%", "60–80%", "80%+"];
+  $("legend").innerHTML = "Chance: " + labels.map((l, i) => `<span><span class="sw" style="background:var(--p${i})"></span>${l}</span>`).join("")
+    + `<span><span class="sw" style="background:var(--nodata)"></span>No forecast</span>`
+    + `<span><svg width="18" height="13" aria-hidden="true" style="vertical-align:-2px;margin-right:.3rem;color:var(--text-primary)"><rect width="18" height="13" rx="3" fill="var(--nodata)"/><rect width="18" height="13" rx="3" fill="url(#hatch)"/></svg>Under 80% of hospitals reporting</span>`;
+}
+
+function render() {
+  const d = state.data; if (!d) return;
+  const thrText = Math.round(state.thr * 100) + "%";
+  document.querySelectorAll(".thr-text").forEach((e) => e.textContent = thrText);
+  document.querySelectorAll(".win-text").forEach((e) => e.textContent = state.win === 1 ? "1 week" : state.win + " weeks");
+  $("thr-value").textContent = thrText;
+  const [floor, ceil] = d.probability_floor_ceiling;
+  for (const g of document.querySelectorAll(".tile")) {
+    const s = d.states[g.dataset.geo];
+    const w = within(s, state.thr, state.win);
+    const fill = w ? cssVar(`--p${binOf(w[0])}`) : cssVar("--nodata");
+    g.querySelector("rect.bg").setAttribute("fill", fill);
+    const ink = w ? inkFor(fill) : cssVar("--text-secondary");
+    g.style.color = ink;
+    g.querySelectorAll("text").forEach((t) => t.setAttribute("fill", ink));
+    g.querySelector(".pv").textContent = w ? probText(w[0], floor, ceil) : "–";
+    g.querySelector(".hatch").setAttribute("visibility", s && s.low_coverage ? "visible" : "hidden");
+    g.classList.toggle("selected", g.dataset.geo === state.sel);
+    g.setAttribute("aria-label", `${NAMES[g.dataset.geo]}: ${w ? probText(w[0], floor, ceil) + " chance" : "no forecast"}${s && s.low_coverage ? ", low reporting" : ""}`);
+  }
+  renderTable();
+  renderPanel();
+}
+
+function renderTable() {
+  const d = state.data; const [floor, ceil] = d.probability_floor_ceiling;
+  const rows = GRID.map(([g]) => [g, d.states[g], within(d.states[g], state.thr, state.win)])
+    .sort((a, b) => (b[2] ? b[2][0] : -1) - (a[2] ? a[2][0] : -1) || a[0].localeCompare(b[0]));
+  document.querySelector("#state-table tbody").innerHTML = rows.map(([g, s, w]) =>
+    `<tr><td><a href="#" data-geo="${g}">${NAMES[g]}</a></td><td>${pct(s && s.occupancy_now, 1)}</td><td>${w ? probText(w[0], floor, ceil) : "–"}</td>
+     <td>${w ? probText(w[0], floor, ceil) + " to " + probText(w[1], floor, ceil) : "–"}</td><td>${pct(s && s.reporting_share_matured)}</td></tr>`).join("");
+}
+
+function showTip(e, geo) {
+  const d = state.data; if (!d) return;
+  const s = d.states[geo]; const w = within(s, state.thr, state.win); const [floor, ceil] = d.probability_floor_ceiling;
+  const tip = $("tip");
+  tip.innerHTML = `<strong>${NAMES[geo]}</strong><br>Occupied now: ${pct(s && s.occupancy_now, 1)}<br>`
+    + (w ? `Chance above ${Math.round(state.thr * 100)}%: <strong>${probText(w[0], floor, ceil)}</strong> (range ${probText(w[0], floor, ceil)} to ${probText(w[1], floor, ceil)})` : "No forecast")
+    + (s && s.low_coverage ? `<br>Only ${pct(s.reporting_share_matured)} of hospitals reporting` : "");
+  tip.hidden = false;
+  const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px";
+}
+function hideTip() { $("tip").hidden = true; }
+
+async function select(geo) {
+  state.sel = geo;
+  if (!state.hist[geo]) {
+    try { state.hist[geo] = await (await fetch(`data/states/${geo}.json`)).json(); } catch { state.hist[geo] = null; }
+  }
+  render();
+}
+
+function renderPanel() {
+  const d = state.data; const geo = state.sel; const s = d.states[geo];
+  const [floor, ceil] = d.probability_floor_ceiling;
+  $("p-name").textContent = NAMES[geo] || geo;
+  const w = within(s, state.thr, state.win);
+  const thrText = Math.round(state.thr * 100) + "%";
+  $("p-headline-label").textContent = `Chance of passing ${thrText} occupancy within ${state.win === 1 ? "1 week" : state.win + " weeks"}`;
+  $("p-headline").textContent = w ? probText(w[0], floor, ceil) : "No forecast";
+  $("p-range").textContent = w ? `Range ${probText(w[0], floor, ceil)} to ${probText(w[1], floor, ceil)}, depending on how the weeks are linked.` : "";
+  $("p-stats").innerHTML = s ? `
+    <dt>Occupied now (CDC)</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
+    <dt>Flu share of beds</dt><dd>${pct(s.flu_share_now, 1)}</dd>
+    <dt>Estimated flu stay</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
+    <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>` : "";
+  const t = d.thresholds.findIndex((x) => Math.abs(x - state.thr) < 1e-9);
+  document.querySelector("#p-weeks tbody").innerHTML = s && s.weeks ? s.weeks.map((wk, i) =>
+    `<tr><td>${fmtDate(wk)}</td><td>${pct(s.p50[i], 1)}</td><td>${pct(s.p10[i], 1)}–${pct(s.p90[i], 1)}</td><td>${probText(s.exceed[t][i], floor, ceil)}</td></tr>`).join("") : "";
+  const flags = (s && s.flags || []).map((f) => FLAG_TEXT[f]).filter(Boolean);
+  if (s && s.low_coverage) flags.unshift(`Fewer than 80% of hospitals reported in the latest fully reported week.`);
+  $("p-flags").innerHTML = flags.map((f) => `<li>${f}</li>`).join("");
+  drawChart(s, state.hist[geo]);
+}
+
+function drawChart(s, hist) {
+  const svg = $("chart"); svg.innerHTML = "";
+  const W = 420, H = 220, M = { l: 38, r: 12, t: 12, b: 24 };
+  if (!s) return;
+  const past = [];
+  if (hist) {
+    const n = hist.weeks.length;
+    for (let i = Math.max(0, n - 26); i < n; i++) if (hist.occupancy[i] != null) past.push([hist.weeks[i], hist.occupancy[i]]);
+  }
+  const proj = s.weeks ? s.weeks.map((wk, i) => [wk, s.p10[i], s.p50[i], s.p90[i]]) : [];
+  const allX = [...past.map((p) => p[0]), ...proj.map((p) => p[0])];
+  if (!allX.length) return;
+  const ts = (iso) => new Date(iso + "T00:00:00Z").getTime();
+  const xMin = ts(allX[0]), xMax = ts(allX[allX.length - 1]);
+  // pad around the threshold so its label never clips the plot edge
+  const ys = [...past.map((p) => p[1]), ...proj.flatMap((p) => [p[1], p[3]]), state.thr + 0.02, state.thr - 0.01];
+  let yMin = Math.floor(Math.min(...ys) * 20) / 20, yMax = Math.ceil(Math.max(...ys) * 20) / 20;
+  if (yMax - yMin < 0.1) yMax = yMin + 0.1;
+  const X = (iso) => M.l + (ts(iso) - xMin) / Math.max(1, xMax - xMin) * (W - M.l - M.r);
+  const Y = (v) => H - M.b - (v - yMin) / (yMax - yMin) * (H - M.t - M.b);
+  const el = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  // grid + y labels
+  for (let v = yMin; v <= yMax + 1e-9; v += 0.05) {
+    el("line", { x1: M.l, x2: W - M.r, y1: Y(v), y2: Y(v), stroke: cssVar("--border"), "stroke-width": 1 });
+    el("text", { x: M.l - 6, y: Y(v) + 4, "text-anchor": "end" }, Math.round(v * 100) + "%");
+  }
+  // x labels: first, forecast start, last
+  const xl = [allX[0], s.observed_week, allX[allX.length - 1]];
+  xl.forEach((iso, i) => el("text", { x: X(iso), y: H - 6, "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle" }, fmtDate(iso)));
+  // forecast divider
+  if (proj.length) {
+    el("line", { x1: X(s.observed_week), x2: X(s.observed_week), y1: M.t, y2: H - M.b, stroke: cssVar("--text-secondary"), "stroke-dasharray": "2 3", "stroke-width": 1 });
+    el("text", { x: X(s.observed_week) + 4, y: M.t + 10 }, "projection");
+  }
+  // band (p10–p90), anchored at the last observed point
+  if (proj.length) {
+    const lastObs = past.length ? past[past.length - 1] : null;
+    const top = proj.map((p) => `${X(p[0])},${Y(p[3])}`), bot = proj.map((p) => `${X(p[0])},${Y(p[1])}`).reverse();
+    if (lastObs) { top.unshift(`${X(lastObs[0])},${Y(lastObs[1])}`); bot.push(`${X(lastObs[0])},${Y(lastObs[1])}`); }
+    el("polygon", { points: [...top, ...bot].join(" "), fill: cssVar("--band") });
+    const med = proj.map((p) => `${X(p[0])},${Y(p[2])}`); if (lastObs) med.unshift(`${X(lastObs[0])},${Y(lastObs[1])}`);
+    el("polyline", { points: med.join(" "), fill: "none", stroke: cssVar("--proj"), "stroke-width": 2, "stroke-dasharray": "5 4", "stroke-linecap": "round" });
+  }
+  // history line
+  if (past.length) el("polyline", { points: past.map((p) => `${X(p[0])},${Y(p[1])}`).join(" "), fill: "none", stroke: cssVar("--line"), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  // threshold
+  el("line", { x1: M.l, x2: W - M.r, y1: Y(state.thr), y2: Y(state.thr), stroke: cssVar("--threshold"), "stroke-width": 1.5, "stroke-dasharray": "6 4" });
+  el("text", { x: M.l + 4, y: Y(state.thr) - 5, style: `fill:${cssVar("--threshold")}` }, `Your threshold: ${Math.round(state.thr * 100)}%`);
+  // hover crosshair
+  const pts = [...past.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[1], 1)} occupied` })),
+               ...proj.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[2], 1)} projected (80% range ${pct(p[1], 1)}–${pct(p[3], 1)})` }))];
+  const cross = el("line", { y1: M.t, y2: H - M.b, stroke: cssVar("--text-secondary"), "stroke-width": 1, visibility: "hidden" });
+  const hit = el("rect", { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: "transparent" });
+  hit.addEventListener("mousemove", (e) => {
+    const r = svg.getBoundingClientRect(); const mx = (e.clientX - r.left) * W / r.width;
+    const p = pts.reduce((a, b) => Math.abs(X(b.x) - mx) < Math.abs(X(a.x) - mx) ? b : a);
+    cross.setAttribute("x1", X(p.x)); cross.setAttribute("x2", X(p.x)); cross.setAttribute("visibility", "visible");
+    const tip = $("tip"); tip.textContent = p.txt; tip.hidden = false;
+    tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px";
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+}
+
+// controls
+$("thr").addEventListener("input", (e) => { state.thr = Math.round(+e.target.value) / 100; render(); });
+document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+  state.win = +b.dataset.win;
+  document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  render();
+}));
+document.querySelector("#state-table").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-geo]"); if (a) { e.preventDefault(); select(a.dataset.geo); $("panel").scrollIntoView({ behavior: "smooth", block: "start" }); }
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+buildMap();
+fetch("data/outlook.json").then((r) => r.json()).then((d) => {
+  state.data = d;
+  $("disclaimer").firstChild.textContent = d.disclaimer + " ";
+  const obs = Object.values(d.states).map((s) => s.observed_week).sort().pop();
+  $("meta").textContent = `Flu only · hospital data to week ending ${fmtDate(obs)} · ${d.forecast_source} of ${fmtDate(d.forecast_reference_date)}`;
+  select("US");
+}).catch(() => { $("meta").textContent = "Data not yet published."; });
 </script>
 </body>
 </html>

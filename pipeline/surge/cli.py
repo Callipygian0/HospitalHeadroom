@@ -110,6 +110,7 @@ def cmd_rebuild(args) -> int:
 
 def cmd_publish(args) -> int:
     con = store.connect()
+    forecasts.load_into(con)
     out = publish.build(con, out=Path(args.out) if args.out else None, as_of=args.as_of)
     log.info("marts written to %s", out)
     return 0

@@ -149,6 +149,9 @@ def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> di
             "los_days": _r(s.los_weeks * 7, 2),
             "capacity_beds": _r(s.capacity_beds, 0),
             "reporting_share": _r(s.reporting_share, 3),
+            "reporting_share_matured": _r(s.reporting_share_matured, 3),
+            "low_coverage": s.reporting_share_matured is not None
+            and s.reporting_share_matured < config.MIN_REPORTING_SHARE,
             "flags": s.flags,
         }
         if s.weeks:
