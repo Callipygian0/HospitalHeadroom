@@ -30,6 +30,7 @@ VOLUNTARY_GAP = (date(2024, 5, 11), date(2024, 11, 2))
 # Below this share of hospitals reporting, a state-week is flagged as low coverage.
 MIN_REPORTING_SHARE = 0.80
 
+TRENDS = STAGED / "trends.parquet"  # FluSight rate-trend probabilities (see forecasts.py)
 FORECASTS = STAGED / "forecasts.parquet"  # forecast-hub quantiles, versioned by reference date
 
 # Forecast hubs use FIPS codes; NHSN uses postal abbreviations.

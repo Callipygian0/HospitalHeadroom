@@ -46,3 +46,21 @@ def test_impossible_occupancy_is_unknown(tmp_path):
     d = json.loads((tmp_path / "DE.json").read_text())
     assert d["occupancy"][d["decision_dates"].index("2022-10-29")] is None
     assert None in d["actual"]["occupancy"] and max(v or 0 for v in d["actual"]["occupancy"]) <= 100
+
+
+def test_trend_is_flusight_chance_of_rise(tmp_path):
+    con = store.connect(empty=True)
+    forecasts.load_into(con, tmp_path / "none.parquet")
+    ref = date(2024, 1, 6)
+    for i in range(6):
+        _week(con, "WA", ref - timedelta(days=7 * (i + 1)), 0.8, 100)
+    probs = {"large_decrease": 0.05, "decrease": 0.15, "stable": 0.3, "increase": 0.35, "large_increase": 0.15}
+    for h in (0, 1):
+        for cat, p in probs.items():
+            con.execute("INSERT INTO fct VALUES ('flusight', 'WA', ?, ?, ?, ?, ?, ?, 'x')",
+                        [ref, h, ref + timedelta(days=7 * h), cat, p, ref])
+    signals.build(con, tmp_path, date(2024, 1, 13), states=("WA",))
+    d = json.loads((tmp_path / "WA.json").read_text())
+    i = d["decision_dates"].index("2024-01-06")
+    assert d["trend"]["0"][i] == 50.0 and d["trend"]["1"][i] == 50.0
+    assert d["trend"]["2"][i] is None and d["trend"]["0"][i + 1] is None

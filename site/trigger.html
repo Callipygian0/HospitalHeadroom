@@ -114,6 +114,7 @@
         <button type="button" data-preset="beds">Example: beds 85%+</button>
         <button type="button" data-preset="chance">Example: outlook 30%+</button>
         <button type="button" data-preset="growth">Example: admissions rising</button>
+        <button type="button" data-preset="trend">Example: CDC expects flu to rise</button>
       </div>
 
       <fieldset>
@@ -163,7 +164,7 @@
         <table id="all"><thead><tr><th scope="col">State</th><th scope="col">Surges</th><th scope="col">Caught</th><th scope="col">Missed</th><th scope="col">False alarms</th><th scope="col">Median warning</th><th scope="col">Weeks in effect</th></tr></thead><tbody></tbody></table>
       </details>
       <p class="note"><strong>How this is replayed.</strong> Each week uses only what a planner could have known then: hospital data from two weeks earlier, and CDC forecasts as published.
-        It uses later-corrected figures rather than the first ones reported, so results may be a little flattering. Rules that use Headroom's outlook can only be scored from the 2023–24 season, when CDC's forecast archive begins.
+        It uses later-corrected figures rather than the first ones reported, so results may be a little flattering. Rules that use Headroom's outlook or CDC's flu forecast can only be scored from the 2023–24 season, when CDC's forecast archive begins; the flu forecast runs October to May, so it is off in summer.
         By default a surge is a run of weeks in the state's own busiest 10% since October 2022: statewide figures rarely reach a fixed level like 90%, even when many hospitals are full.
         A dip below the line of one or two weeks (such as the Christmas lull) doesn't end a surge. That line uses the whole history, but only to define what counted as a surge; the plan itself never sees it. A surge counts as <em>caught</em> if the plan was on, or started, in the 4 weeks before it began; a start counts as a <em>false alarm</em> if no surge followed within 4 weeks.
         CDC's Rt trend can't be replayed yet (our copy only goes back to September 2026). See <a href="methods.html#triggers">Methods</a>.</p>
@@ -190,6 +191,7 @@ const VIRUS = { resp: "flu, COVID-19 and RSV", flu: "flu", covid: "COVID-19", rs
 const PRESETS = {
   beds: { name: "Beds 85%+", join: "all", minWeeks: 1, conditions: [{ signal: "occupancy", op: ">=", value: 85 }] },
   chance: { name: "Outlook 30%+", join: "all", minWeeks: 1, conditions: [{ signal: "chance", threshold: 85, window: 2, op: ">=", value: 30 }] },
+  trend: { name: "CDC expects flu to rise", join: "all", minWeeks: 2, conditions: [{ signal: "trend", horizon: 1, op: ">=", value: 60 }] },
   growth: { name: "Admissions rising", join: "all", minWeeks: 2, conditions: [{ signal: "growth", virus: "resp", op: ">=", value: 15 }, { signal: "occupancy", op: ">=", value: 80 }] },
 };
 const DEFAULT = { geo: "US", surgeMode: "relative", surgeTop: 10, surgeLine: 90, standDown: { gap: 5, weeks: 2 }, ...PRESETS.beds };
@@ -201,10 +203,11 @@ const clamp = (v, lo, hi, d) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, 
 
 function sanitise(p) {  // plans arrive from links: keep only what the engine understands
   const conds = (Array.isArray(p.conditions) ? p.conditions : []).slice(0, 4).map((c) => {
-    const signal = ["occupancy", "growth", "chance"].includes(c.signal) ? c.signal : "occupancy";
+    const signal = ["occupancy", "growth", "chance", "trend"].includes(c.signal) ? c.signal : "occupancy";
     const out = { signal, op: c.op === "<=" ? "<=" : ">=", value: clamp(c.value, -100, 1000, 85) };
     if (signal === "growth") out.virus = VIRUS[c.virus] ? c.virus : "resp";
     if (signal === "chance") { out.threshold = Math.round(clamp(c.threshold, 70, 100, 90)); out.window = Math.round(clamp(c.window, 1, 3, 2)); }
+    if (signal === "trend") out.horizon = Math.round(clamp(c.horizon, 0, 3, 1));
     return out;
   });
   return {
@@ -238,8 +241,10 @@ function condRow(c, k) {
   if (c.signal === "growth") mid = `of <select data-k="virus" aria-label="Which admissions">${opts(Object.entries(VIRUS), c.virus)}</select> admissions, week on week,`;
   if (c.signal === "chance") mid = `of passing <select data-k="threshold" aria-label="Threshold">${opts([...Array(31)].map((_, i) => [70 + i, 70 + i + "%"]), c.threshold)}</select>
     within <select data-k="window" aria-label="Window">${opts([[1, "1 week"], [2, "2 weeks"], [3, "3 weeks"]], c.window)}</select>,`;
+  if (c.signal === "trend") mid = `that the flu admission rate is up (increase or large increase) by
+    <select data-k="horizon" aria-label="Forecast week">${opts([[0, "this week"], [1, "next week"], [2, "in 2 weeks"], [3, "in 3 weeks"]], c.horizon)}</select>,`;
   return `<div class="cond" data-i="${k}">
-    <select data-k="signal" aria-label="Signal">${opts([["occupancy", "Beds occupied (CDC)"], ["growth", "Change in admissions"], ["chance", "Headroom's chance (at least)"], ["rt", "CDC Rt trend: can't replay yet", true]], c.signal)}</select>
+    <select data-k="signal" aria-label="Signal">${opts([["occupancy", "Beds occupied (CDC)"], ["growth", "Change in admissions"], ["chance", "Headroom's chance (at least)"], ["trend", "CDC flu forecast: chance"], ["rt", "CDC Rt trend: can't replay yet", true]], c.signal)}</select>
     ${mid}
     <select data-k="op" aria-label="Comparison">${opts([[">=", "at least"], ["<=", "at most"]], c.op)}</select>
     <input data-k="value" type="number" step="1" value="${c.value}" aria-label="Value"> %
@@ -258,7 +263,7 @@ function renderForm() {
 $("conds").addEventListener("change", (e) => {
   const row = e.target.closest(".cond"); if (!row) return;
   const c = plan.conditions[+row.dataset.i]; const k = e.target.dataset.k; const v = e.target.value;
-  if (k === "signal") { Object.assign(c, { signal: v, value: v === "growth" ? 15 : v === "chance" ? 40 : 85 }); delete c.virus; delete c.threshold; delete c.window; }
+  if (k === "signal") { Object.assign(c, { signal: v, value: v === "growth" ? 15 : v === "chance" ? 40 : v === "trend" ? 60 : 85 }); delete c.virus; delete c.threshold; delete c.window; delete c.horizon; }
   else c[k] = k === "op" || k === "virus" ? v : +v;
   plan = sanitise(plan); renderForm(); update();
 });
