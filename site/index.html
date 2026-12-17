@@ -96,6 +96,7 @@
   .stat dt { color: var(--text-secondary); }
   .stat dd { margin: 0; font-variant-numeric: tabular-nums; }
   .headline { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .headline .qual { font-size: 1.1rem; font-weight: 400; font-style: italic; color: var(--text-secondary); margin-right: .15rem; }
   .headline-label { color: var(--text-secondary); font-size: .88rem; }
   .range-note { font-size: .82rem; color: var(--text-secondary); }
   .flags { font-size: .82rem; color: var(--text-secondary); padding-left: 1.1rem; margin: .4rem 0 0; }
@@ -155,7 +156,7 @@
       <div class="legend" id="legend"></div>
       <details>
         <summary>Table view of all states</summary>
-        <table id="state-table"><thead><tr><th scope="col">State</th><th scope="col">Occupied now</th><th scope="col">Chance</th><th scope="col">Range</th><th scope="col">Hospitals reporting</th></tr></thead><tbody></tbody></table>
+        <table id="state-table"><thead><tr><th scope="col">State</th><th scope="col">Occupied now</th><th scope="col">Chance (at least)</th><th scope="col">Range</th><th scope="col">Hospitals reporting</th></tr></thead><tbody></tbody></table>
       </details>
     </section>
 
@@ -174,7 +175,7 @@
 
 <footer>
   <p><strong>How to read this.</strong> Flu only, for now: CDC's FluSight ensemble forecasts of flu admissions are converted to beds occupied using each state's estimated length of stay. Everything else in hospital (including COVID-19 and RSV) is held at its current share, with its usual week-to-week variation added.
-    The headline is the lower end of a range: the true chance of crossing at any point in the window lies between the largest single-week chance and the sum of the weekly chances.
+    For windows longer than a week, the chance is shown as "at least": the true chance of crossing at any point in the window lies between the largest single-week chance and the sum of the weekly chances, and the map shows the lower end. In our backtest of past seasons, what happened was at or above that lower end.
     Hatched states have fewer than 80% of hospitals reporting in the most recent fully reported week.</p>
   <p>Data: <a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">CDC NHSN Hospital Respiratory Data</a> ·
     Forecasts: <a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">CDC FluSight ensemble</a> ·
@@ -212,6 +213,13 @@ const state = { data: null, base: null, exp: null, thr: 0.90, win: 2, sel: "US",
 const $ = (id) => document.getElementById(id);
 const pct = (x, d = 0) => x == null ? "–" : (100 * x).toFixed(d) + "%";
 const fmtDate = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+// The window chance is a range [lower, upper]. The backtest found outcomes at or
+// above the lower end in every probability bin, so it is shown as "at least".
+function atLeast(lo, hi, floor, ceil) {
+  const a = probText(lo, floor, ceil);
+  return a === probText(hi, floor, ceil) || lo <= floor || lo >= ceil ? a : `at least ${a}`;
+}
 
 function probText(p, floor, ceil) {
   if (p == null) return "–";
@@ -267,7 +275,7 @@ function buildMap() {
   }
   // legend
   const labels = ["0–20%", "20–40%", "40–60%", "60–80%", "80%+"];
-  $("legend").innerHTML = "Chance: " + labels.map((l, i) => `<span><span class="sw" style="background:var(--p${i})"></span>${l}</span>`).join("")
+  $("legend").innerHTML = (state.win > 1 ? "Chance, at least: " : "Chance: ") + labels.map((l, i) => `<span><span class="sw" style="background:var(--p${i})"></span>${l}</span>`).join("")
     + `<span><span class="sw" style="background:var(--nodata)"></span>No forecast</span>`
     + `<span><svg width="18" height="13" aria-hidden="true" style="vertical-align:-2px;margin-right:.3rem;color:var(--text-primary)"><rect width="18" height="13" rx="3" fill="var(--nodata)"/><rect width="18" height="13" rx="3" fill="url(#hatch)"/></svg>Under 80% of hospitals reporting</span>`;
 }
@@ -290,7 +298,7 @@ function render() {
     g.querySelector(".pv").textContent = w ? probText(w[0], floor, ceil) : "–";
     g.querySelector(".hatch").setAttribute("visibility", s && s.low_coverage ? "visible" : "hidden");
     g.classList.toggle("selected", g.dataset.geo === state.sel);
-    g.setAttribute("aria-label", `${NAMES[g.dataset.geo]}: ${w ? probText(w[0], floor, ceil) + " chance" : "no forecast"}${s && s.low_coverage ? ", low reporting" : ""}`);
+    g.setAttribute("aria-label", `${NAMES[g.dataset.geo]}: ${w ? atLeast(w[0], w[1], floor, ceil) + " chance" : "no forecast"}${s && s.low_coverage ? ", low reporting" : ""}`);
   }
   renderTable();
   renderPanel();
@@ -310,7 +318,7 @@ function showTip(e, geo) {
   const s = d.states[geo]; const w = within(s, state.thr, state.win); const [floor, ceil] = d.probability_floor_ceiling;
   const tip = $("tip");
   tip.innerHTML = `<strong>${NAMES[geo]}</strong><br>Occupied now: ${pct(s && s.occupancy_now, 1)}<br>`
-    + (w ? `Chance above ${Math.round(state.thr * 100)}%: <strong>${probText(w[0], floor, ceil)}</strong> (range ${probText(w[0], floor, ceil)} to ${probText(w[1], floor, ceil)})` : "No forecast")
+    + (w ? `Chance above ${Math.round(state.thr * 100)}%: <strong>${atLeast(w[0], w[1], floor, ceil)}</strong>${probText(w[0], floor, ceil) !== probText(w[1], floor, ceil) ? ` (up to ${probText(w[1], floor, ceil)})` : ""}` : "No forecast")
     + (s && s.low_coverage ? `<br>Only ${pct(s.reporting_share_matured)} of hospitals reporting` : "");
   tip.hidden = false;
   const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
@@ -333,8 +341,11 @@ function renderPanel() {
   const w = within(s, state.thr, state.win);
   const thrText = Math.round(state.thr * 100) + "%";
   $("p-headline-label").textContent = `Chance of passing ${thrText} occupancy within ${state.win === 1 ? "1 week" : state.win + " weeks"}`;
-  $("p-headline").textContent = w ? probText(w[0], floor, ceil) : "No forecast";
-  $("p-range").textContent = w ? `Range ${probText(w[0], floor, ceil)} to ${probText(w[1], floor, ceil)}, depending on how the weeks are linked.` : "";
+  const head = w ? atLeast(w[0], w[1], floor, ceil) : "No forecast";
+  $("p-headline").innerHTML = head.startsWith("at least") ? `<span class="qual">At least</span> ${head.slice(9)}` : head;
+  $("p-range").textContent = w && probText(w[0], floor, ceil) !== probText(w[1], floor, ceil)
+    ? `Could be as high as ${probText(w[1], floor, ceil)}, depending on how the weeks are linked. In past seasons, what happened was at or above the lower figure.`
+    : "";
   $("p-stats").innerHTML = s ? `
     <dt>Occupied now (CDC${d.experimental ? " preliminary" : ""})</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
