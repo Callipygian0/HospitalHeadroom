@@ -101,6 +101,50 @@ def shrunk_los(adm: float, los_raw: float | None, los_nat: float) -> float:
     return min(max(los, LOS_BOUNDS_WEEKS[0]), LOS_BOUNDS_WEEKS[1])
 
 
+VIRUSES = ("flu", "covid", "rsv")
+
+
+def los_by_virus(
+    con: duckdb.DuckDBPyConnection, as_of: date | None = None, source: str = "nhsn"
+) -> dict[str, dict[str, float]]:
+    """Length of stay in weeks, {virus: {geo: L}}, by the same rule as flu (M1):
+    Little's law over the 8 weeks to each state's newest occupancy week, shrunk
+    towards the national figure by LOS_SHRINK_K admissions, clamped to 2-14 days.
+    States with no usable census or admissions get the national figure; if even
+    national is missing, ~5 days. M2 step 2; see
+    docs/findings/2026-12-17-los-by-virus.md."""
+    mets = ", ".join(f"'{v}_inpatients', '{v}_admissions'" for v in VIRUSES)
+    # a week counts for a virus only if both its census and admissions are in
+    sql = f"""
+    WITH known AS ({store.as_of_sql(as_of, source=source)}),
+    t0 AS (
+        SELECT geo, max(target_week) AS t0 FROM known
+        WHERE metric = 'inpatient_beds_occupied' AND value IS NOT NULL GROUP BY geo
+    ),
+    w AS (
+        SELECT k.geo, k.target_week,
+            {", ".join(f"max(value) FILTER (metric = '{v}_inpatients') AS {v}_p, max(value) FILTER (metric = '{v}_admissions') AS {v}_a" for v in VIRUSES)}
+        FROM known k JOIN t0 USING (geo)
+        WHERE k.metric IN ({mets}) AND k.target_week > t0.t0 - INTERVAL {LOS_WINDOW_WEEKS * 7} DAY
+          AND k.target_week <= t0.t0
+        GROUP BY ALL
+    )
+    SELECT geo, {", ".join(f"sum({v}_p) FILTER ({v}_p IS NOT NULL AND {v}_a IS NOT NULL), sum({v}_a) FILTER ({v}_p IS NOT NULL AND {v}_a IS NOT NULL)" for v in VIRUSES)}
+    FROM w GROUP BY geo
+    """
+    rows = {r[0]: r[1:] for r in con.execute(sql).fetchall()}
+    out: dict[str, dict[str, float]] = {}
+    for i, v in enumerate(VIRUSES):
+        nat = rows.get("US")
+        pts_n, adm_n = (nat[2 * i], nat[2 * i + 1]) if nat else (None, None)
+        los_nat = (pts_n / adm_n) if (pts_n is not None and adm_n) else 0.7
+        out[v] = {
+            geo: shrunk_los(r[2 * i + 1] or 0, (r[2 * i] / r[2 * i + 1]) if (r[2 * i] is not None and r[2 * i + 1]) else None, los_nat)
+            for geo, r in rows.items()
+        }
+    return out
+
+
 # ---------------------------------------------------------------- data access
 
 
