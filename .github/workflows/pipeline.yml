@@ -1,6 +1,7 @@
 # Poll sources. When NHSN changes (snapshot -> stage) or a new forecast round
 # appears (Wednesdays), validate and republish.
-# Raw snapshots + the observation store are kept as GitHub Release assets
+# Raw snapshots, the observation store and the forecast ledger (every outlook
+# we published, frozen) are kept as GitHub Release assets
 # (tag data-<snapshot_id>); data/LATEST.json is committed as an audit trail,
 # which also stops GitHub disabling this schedule after 60 days of inactivity.
 name: pipeline
@@ -43,6 +44,8 @@ jobs:
           tag=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           if [ -n "$tag" ]; then
             gh release download "$tag" --pattern observations.parquet --pattern forecasts.parquet --dir data/staged
+            # The forecast ledger: every outlook we have published. Absent before it existed.
+            gh release download "$tag" --pattern ledger.parquet --dir data/staged || echo "No ledger in $tag yet: starting one."
           else
             echo "No previous release: starting a fresh store."
           fi
@@ -61,7 +64,10 @@ jobs:
           id=${{ steps.pipe.outputs.snapshot_id }}
           files=(data/raw/$id/*)   # empty on forecast-only runs
           if [ "${{ steps.pipe.outputs.exit }}" = "0" ]; then
+            # Also freeze what the site showed: the outlook files and the running ledger.
+            published=(data/staged/ledger.parquet data/marts/outlook*.json)   # nullglob: missing files drop out
             gh release create "data-$id" "${files[@]}" data/staged/observations.parquet data/staged/forecasts.parquet \
+              "${published[@]}" \
               --title "Data snapshot $id" --notes "Gates: ${{ steps.pipe.outputs.gate_status }}" --latest
           elif [ ${#files[@]} -gt 0 ]; then
             # Keep the raw bytes as evidence, but never as the store's restore point.
