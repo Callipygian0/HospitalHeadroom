@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Headroom — hospital bed outlook</title>
+<meta name="claude:search" content="An experimental outlook of US hospital bed pressure: a tile map of states shaded by the chance that occupied beds pass a threshold you choose within one to three weeks. Move the threshold slider, pick a time window and click a state to see its occupancy history, projection band and week-by-week chances. Built on CDC hospital data and CDC's FluSight flu forecasts; similar to a forecast dashboard or exceedance map.">
 <meta name="description" content="Experimental: the chance US hospital beds pass a threshold you choose within 1–3 weeks, built on CDC's official forecasts.">
 <style>
   :root {
@@ -32,6 +33,14 @@
       --threshold: #eb6263; --warn-bg: #2b2414; --warn-border: #a8771c;
       --p0: #1757ac; --p1: #2370cd; --p2: #338ced; --p3: #6aabf1; --p4: #b6d5f8;
     }
+  }
+  :root[data-theme="dark"] {
+      color-scheme: dark;
+      --surface-0: #111213; --surface-1: #191919; --border: #2e3135;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #6aabf1;
+      --nodata: #2a2d31; --band: rgba(51, 140, 237, 0.25); --line: #efefef; --proj: #6aabf1;
+      --threshold: #eb6263; --warn-bg: #2b2414; --warn-border: #a8771c;
+      --p0: #1757ac; --p1: #2370cd; --p2: #338ced; --p3: #6aabf1; --p4: #b6d5f8;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--surface-0); color: var(--text-primary);
@@ -389,6 +398,7 @@ document.querySelector("#state-table").addEventListener("click", (e) => {
   const a = e.target.closest("a[data-geo]"); if (a) { e.preventDefault(); select(a.dataset.geo); $("panel").scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 buildMap();
 fetch("data/outlook.json").then((r) => r.json()).then((d) => {
