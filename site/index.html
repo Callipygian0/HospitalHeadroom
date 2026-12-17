@@ -100,6 +100,7 @@
   .headline .qual { font-size: 1.1rem; font-weight: 400; font-style: italic; color: var(--text-secondary); margin-right: .15rem; }
   .headline-label { color: var(--text-secondary); font-size: .88rem; }
   .range-note { font-size: .82rem; color: var(--text-secondary); }
+  #p-peak:not(:empty) { margin-top: .3rem; font-style: italic; }
   .flags { font-size: .82rem; color: var(--text-secondary); padding-left: 1.1rem; margin: .4rem 0 0; }
   #chart { width: 100%; height: auto; display: block; margin-top: .6rem; }
   #chart text { font: 11px system-ui, sans-serif; fill: var(--text-secondary); }
@@ -166,6 +167,7 @@
       <div class="headline-label" id="p-headline-label"></div>
       <div class="headline" id="p-headline">–</div>
       <div class="range-note" id="p-range"></div>
+      <div class="range-note" id="p-peak"></div>
       <svg id="chart" viewBox="0 0 420 220" role="img" aria-label="Occupancy history and projection"></svg>
       <dl class="stat" id="p-stats"></dl>
       <table id="p-weeks"><caption class="sub" style="caption-side: top; text-align: left">Chance of being above your threshold, week by week</caption><thead><tr><th scope="col">Week ending</th><th scope="col">Median projection</th><th scope="col">80% range</th><th scope="col">Chance above</th></tr></thead><tbody></tbody></table>
@@ -258,6 +260,31 @@ function probText(p, floor, ceil) {
 
 // Same rule as model.StateOutlook.window_end(): counted from the forecast's
 // current week (reference date), so N=1 is this week, N=2 this week and next.
+function windowPs(s, thr, n) {
+  if (!s || !s.weeks) return null;
+  const t = state.data.thresholds.findIndex((x) => Math.abs(x - thr) < 1e-9);
+  if (t < 0) return null;
+  const ref = state.data.forecast_reference_date;
+  const anchor = ref ? new Date(ref + "T00:00:00Z").getTime() : new Date(s.observed_week + "T00:00:00Z").getTime() + 7 * 864e5;
+  const end = anchor + (n - 1) * 7 * 864e5;
+  return s.weeks.map((w, i) => [w, s.exceed[t][i]]).filter(([w]) => new Date(w + "T00:00:00Z").getTime() <= end);
+}
+
+// Why a longer window can show the same "at least" figure: the chance peaks in
+// the first week and later weeks are lower (e.g. the holiday dip).
+function peakNote(s, thr, n, floor, ceil) {
+  if (n < 2) return "";
+  const ps = windowPs(s, thr, n);
+  if (!ps || ps.length < 2) return "";
+  const first = ps[0][1];
+  if (first <= floor || first >= ceil || !ps.slice(1).every(([, p]) => p < first)) return "";
+  const holiday = ps.some(([w]) => { const d = new Date(w + "T00:00:00Z"); const m = d.getUTCMonth(), day = d.getUTCDate();
+    return (m === 11 && day >= 22) || (m === 0 && day <= 8) || (m === 10 && day >= 22) || (m === 11 && day <= 2); });
+  return holiday
+    ? "Highest this week: hospitals usually empty out over the holidays, then refill in January, so a longer window doesn't raise this figure."
+    : "Highest this week: the following weeks are expected to be lower, so a longer window doesn't raise this figure.";
+}
+
 function within(s, thr, n) {
   if (!s || !s.weeks) return null;
   const t = state.data.thresholds.findIndex((x) => Math.abs(x - thr) < 1e-9);
@@ -374,6 +401,7 @@ function renderPanel() {
   $("p-range").textContent = w && probText(w[0], floor, ceil) !== probText(w[1], floor, ceil)
     ? `Could be as high as ${probText(w[1], floor, ceil)}, depending on how the weeks are linked. In past seasons, what happened was at or above the lower figure.`
     : "";
+  $("p-peak").textContent = w ? peakNote(s, state.thr, state.win, floor, ceil) : "";
   $("p-stats").innerHTML = s ? `
     <dt>Occupied now (CDC${d.experimental ? " preliminary" : ""})</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
