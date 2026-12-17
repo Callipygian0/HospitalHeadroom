@@ -19,6 +19,7 @@ from . import (
     forecasts,
     ledger,
     publish,
+    scorecard,
     snapshot,
     stage,
     store,
@@ -91,6 +92,8 @@ def _stage_validate_publish(con, folder: Path | None, today: date, new_rounds: i
     led = ledger.connect()
     log.info("ledger: %s rows added", ledger.record(led, config.MARTS, run_id))
     ledger.save(led)
+    # Mark matured forecasts against what happened (the live track record).
+    (config.MARTS / "track_record.json").write_text(json.dumps(scorecard.mark(con, led), separators=(",", ":")))
     _write_latest(run_id, manifest, result, con)
     return 0
 
