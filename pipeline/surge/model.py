@@ -119,6 +119,7 @@ class StateOutlook:
     occupancy_quantiles: list[list[float]] = field(default_factory=list)  # [week][level], flu uncertainty only
     sigmas: list[float] = field(default_factory=list)  # [week], non-flu baseline uncertainty
     seasonal_shift: list[float] = field(default_factory=list)  # [week], expected holiday move in non-flu share
+    seasonal_spread: list[float] = field(default_factory=list)  # [week], between-year sd of that move
     flags: list[str] = field(default_factory=list)
 
     def p_exceed(self, threshold: float) -> list[float]:
@@ -287,9 +288,13 @@ def outlook(
             for wk in sorted(weeks):
                 qs = weeks[wk]
                 k = min(max((wk - t0).days // 7, 1), 3)
-                sh = seasonal.shift(cal.nonresp.get(geo, {}), cal.nonresp.get("US", {}), t0, wk) if cal else seasonal.Shift()
+                sh = seasonal.shift(cal.calendar(geo), cal.calendar("US"), t0, wk) if cal else seasonal.Shift()
                 so.seasonal_shift.append(sh.mean)
-                so.sigmas.append(max(SIGMA_FLOOR, state_sig[k - 1]))
+                so.seasonal_spread.append(sh.spread)
+                sd = state_sig[k - 1]
+                if seasonal.touches_holiday(t0, wk):  # holidays differ in size from year to year
+                    sd = (sd ** 2 + sh.spread ** 2) ** 0.5
+                so.sigmas.append(max(SIGMA_FLOOR, sd))
                 so.weeks.append(wk)
                 so.levels = [q for q, _ in qs]
                 so.occupancy_quantiles.append(

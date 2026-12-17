@@ -38,7 +38,7 @@ from statistics import NormalDist
 
 import duckdb
 
-from . import config, model
+from . import config, model, seasonal
 
 log = logging.getLogger(__name__)
 
@@ -127,7 +127,11 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
                     sd = (sig.get(geo) or (None,) * 4)[min(k, 4) - 1] or 0.02
                     horizon = (wk - ref).days // 7
                     bands.append({"geo": geo, "ref": ref, "season": season, "horizon": horizon, "month": wk.month,
-                                  "y": y, "p10": p10[i], "p50": p50[i], "p90": p90[i]})
+                                  "y": y, "p10": p10[i], "p50": p50[i], "p90": p90[i], "k": k,
+                                  "sigma": s.sigmas[i],
+                                  "shift": s.seasonal_shift[i] if s.seasonal_shift else 0.0,
+                                  "spread": s.seasonal_spread[i] if s.seasonal_spread else 0.0,
+                                  "pos0": seasonal.key(t0)[0], "pos": seasonal.key(wk)[0]})
                     for th in THRESHOLDS:
                         base = 1 - _N.cdf((th - s.occupancy_now) / max(sd, model.SIGMA_FLOOR))
                         weekly.append({"geo": geo, "ref": ref, "season": season, "horizon": horizon, "thr": th,

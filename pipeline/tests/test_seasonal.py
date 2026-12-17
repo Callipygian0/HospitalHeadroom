@@ -53,3 +53,10 @@ def test_too_few_years_means_no_shift():
     nat = _series({2024: 0.05})
     xmas26 = seasonal.anchors(2026)[1]
     assert seasonal.shift(nat, nat, xmas26 - timedelta(days=7), xmas26).mean == 0.0
+
+
+def test_touches_holiday():
+    tg, xmas = seasonal.anchors(2026)
+    assert seasonal.touches_holiday(date(2026, 10, 3), tg)  # into Thanksgiving week
+    assert seasonal.touches_holiday(xmas, date(2027, 2, 13))  # out of Christmas week
+    assert not seasonal.touches_holiday(date(2026, 9, 5), date(2026, 10, 3))
