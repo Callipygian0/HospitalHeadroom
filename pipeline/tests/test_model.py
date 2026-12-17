@@ -122,3 +122,27 @@ def test_window_counts_from_forecast_week_not_data_week():
     one, two = s.within(0.80, 1), s.within(0.80, 2)
     assert one is not None and two[1] >= one[1]
     assert two[1] == pytest.approx(min(1, 2 * one[0]))  # two identical weeks
+
+
+def test_los_by_virus_matches_flu_and_handles_each_virus():
+    con = store.connect(empty=True)
+    forecasts.load_into(con, path=__import__("pathlib").Path("/nonexistent"))
+    t0 = _synthetic(con)
+    rows = []
+    for geo, k in (("ZZ", 1), ("US", 100)):
+        for i in range(12):
+            wk = t0 - timedelta(days=7 * i)
+            rows += [
+                ("nhsn", "covid_inpatients", geo, wk, t0 + timedelta(days=6), 60.0 * k, "s"),
+                ("nhsn", "covid_admissions", geo, wk, t0 + timedelta(days=6), 60.0 * k, "s"),
+            ]
+            if geo == "US":  # RSV reported nationally only: ZZ falls back to national
+                rows += [
+                    ("nhsn", "rsv_inpatients", geo, wk, t0 + timedelta(days=6), 400.0, "s"),
+                    ("nhsn", "rsv_admissions", geo, wk, t0 + timedelta(days=6), 700.0, "s"),
+                ]
+    con.executemany("INSERT INTO obs VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+    los = model.los_by_virus(con)
+    assert los["flu"]["ZZ"] == pytest.approx(model.outlook(con)["ZZ"].los_weeks)
+    assert los["covid"]["ZZ"] * 7 == pytest.approx(7.0)  # 60 / 60 weeks
+    assert los["rsv"]["ZZ"] * 7 == pytest.approx(4.0)  # national 400 / 700
