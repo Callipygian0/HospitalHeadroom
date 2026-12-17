@@ -1,1 +1,65 @@
-{}
+{
+  "snapshot_id": "20261217T1443Z",
+  "published_at": "2026-12-17T14:46:47+00:00",
+  "sources": {
+    "nhsn": {
+      "sha256": "101cf41133cd501c1bfcafb723c1ce72e1eec3e8864b4757b3cb0f908afb05cc",
+      "bytes": 40145762,
+      "source_updated_at": "2026-12-11T13:37:54+00:00",
+      "fetched_at": "2026-12-17T14:43:24+00:00",
+      "error": null
+    },
+    "nhsn_prelim": {
+      "sha256": "47aabcb474d702d6dcf414d97209c39aa36da437e9ed3358f3e6aba37de4bb71",
+      "bytes": 41828119,
+      "source_updated_at": "2026-12-16T16:57:17+00:00",
+      "fetched_at": "2026-12-17T14:43:30+00:00",
+      "error": null
+    },
+    "census_population": {
+      "sha256": "b8b50bd345d8a5f33d5c8a28c95aeaa0a50971356f000d9b48276a65fd9022a7",
+      "bytes": 41378,
+      "source_updated_at": null,
+      "fetched_at": "2026-12-17T14:43:43+00:00",
+      "error": null
+    }
+  },
+  "forecast_rounds": {
+    "flusight": "2026-12-19"
+  },
+  "gates": {
+    "status": "pass",
+    "gates": [
+      {
+        "name": "recency",
+        "status": "pass",
+        "detail": "latest week 2026-12-05, 12 days old"
+      },
+      {
+        "name": "state_coverage",
+        "status": "pass",
+        "detail": "missing: none"
+      },
+      {
+        "name": "occupancy_plausible",
+        "status": "pass",
+        "detail": "implausible: none"
+      },
+      {
+        "name": "revision_volume",
+        "status": "pass",
+        "detail": "264377 rows changed (100.0% of known)"
+      },
+      {
+        "name": "matches_cdc_published",
+        "status": "pass",
+        "detail": "states differing by >0.5pt: none"
+      },
+      {
+        "name": "national_jump",
+        "status": "pass",
+        "detail": "+5.2% week on week"
+      }
+    ]
+  }
+}
