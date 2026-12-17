@@ -25,6 +25,8 @@
     --warn-bg: transparent;
     --warn-border: #1b1a17;
     --p0: #c6ad8d; --p1: #cc8250; --p2: #b05722; --p3: #823311; --p4: #4f1d0a;
+    /* flu strains: validated all-pairs (dataviz validator) on this surface */
+    --s-h1: #2f5fb3; --s-h3: #a8313a; --s-b: #b8860b; --s-mix: #cbc2b4;
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
@@ -34,6 +36,7 @@
       --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
       --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
+      --s-h1: #6f97e0; --s-h3: #e06368; --s-b: #c4920f; --s-mix: #4d463e;
     }
   }
   :root[data-theme="dark"] {
@@ -43,6 +46,7 @@
       --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
       --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
+      --s-h1: #6f97e0; --s-h3: #e06368; --s-b: #c4920f; --s-mix: #4d463e;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--surface-0); color: var(--text-primary);
@@ -122,6 +126,11 @@
     .tile .pv { display: none; }
     .tile .ab { font-size: 18px; transform: translateY(7px); }
   }
+  .mode-row { margin: 0 0 .6rem; font-size: .9rem; }
+  :root[data-mode="strains"] .outlook-only { display: none !important; }
+  :root:not([data-mode="strains"]) .strains-only { display: none !important; }
+  .strain-bar { display: flex; height: .55rem; margin: .25rem 0 .15rem; max-width: 16rem; gap: 2px; }
+  .strain-bar span { display: block; height: 100%; }
   @media (forced-colors: active) { .tile rect.bg { forced-color-adjust: none; } }
 </style>
 </head>
@@ -144,21 +153,26 @@
 
   <div class="layout">
     <section class="card" aria-labelledby="map-title">
-      <h1 id="map-title">Chance hospital beds pass <span class="thr-text">90%</span> within <span class="win-text">2 weeks</span></h1>
-      <p class="sub"><span id="meta">Loading…</span> <span class="badge" title="Probabilities have not yet been checked against past seasons">Not yet calibrated</span></p>
-      <div class="controls">
+      <div class="mode-row">Map shows <span class="seg" role="group" aria-label="Map shows">
+        <button type="button" data-mode="outlook" aria-pressed="true">Bed outlook</button><button type="button" data-mode="strains" id="mode-row-strains" aria-pressed="false">Flu strains</button>
+      </span></div>
+      <h1 id="map-title"><span class="outlook-only">Chance hospital beds pass <span class="thr-text">90%</span> within <span class="win-text">2 weeks</span></span><span class="strains-only">Which flu strains state labs are finding</span></h1>
+      <p class="sub outlook-only"><span id="meta">Loading…</span> <span class="badge" title="Probabilities have not yet been checked against past seasons">Not yet calibrated</span></p>
+      <p class="sub strains-only"><span id="strain-meta">No strain data yet.</span> <span class="badge" title="Shown for context. Strain mix does not change the bed outlook">Context, not forecast</span></p>
+      <div class="controls outlook-only">
         <label for="thr">Your threshold <input id="thr" type="range" min="70" max="100" step="1" value="90"> <span class="thr-value" id="thr-value">90%</span></label>
         <span>Within <span class="seg" role="group" aria-label="Time window">
           <button type="button" data-win="1" aria-pressed="false">1 week</button><button type="button" data-win="2" aria-pressed="true">2 weeks</button><button type="button" data-win="3" aria-pressed="false">3 weeks</button>
         </span></span>
         <label class="exp-toggle" title="Uses CDC's preliminary release, about a week fresher; may be inaccurate"><input id="exp" type="checkbox" aria-describedby="exp-warn"> Experimental: latest data</label>
       </div>
-      <div class="warn exp-warn" id="exp-warn" role="status" hidden></div>
+      <div class="warn exp-warn outlook-only" id="exp-warn" role="status" hidden></div>
       <svg id="map" viewBox="0 0 600 410" role="img" aria-labelledby="map-title"></svg>
       <div class="legend" id="legend"></div>
       <details>
         <summary>Table view of all states</summary>
-        <table id="state-table"><thead><tr><th scope="col">State</th><th scope="col">Occupied now</th><th scope="col">Chance (at least)</th><th scope="col">Range</th><th scope="col">Hospitals reporting</th></tr></thead><tbody></tbody></table>
+        <table id="state-table"><thead class="outlook-only"><tr><th scope="col">State</th><th scope="col">Occupied now</th><th scope="col">Chance (at least)</th><th scope="col">Range</th><th scope="col">Hospitals reporting</th></tr></thead>
+          <thead class="strains-only"><tr><th scope="col">State</th><th scope="col">A(H1N1)pdm09</th><th scope="col">A(H3N2)</th><th scope="col">B</th><th scope="col">A(H5)</th><th scope="col">Typed</th></tr></thead><tbody></tbody></table>
       </details>
     </section>
 
@@ -183,6 +197,7 @@
   <p>Data: <a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">CDC NHSN Hospital Respiratory Data</a> ·
     Forecasts: <a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">CDC FluSight ensemble</a> ·
     Infection trends: <a href="https://www.cdc.gov/cfa-modeling-and-forecasting/rt-estimates/">CDC Rt estimates</a> ·
+    Flu strains: <a href="https://gis.cdc.gov/grasp/fluview/fluportaldashboard.html">CDC FluView</a> ·
     <a href="methods.html">Methods</a> ·
     Open source, MIT licence. No accounts, no tracking.</p>
   <p class="credit">Made by <strong>Maria Jones</strong> · Independent project, not affiliated with CDC ·
@@ -214,7 +229,7 @@ const BINS = [0.2, 0.4, 0.6, 0.8];  // probability bin edges
 const SVGNS = "http://www.w3.org/2000/svg";
 const TILE = 46, GAP = 4, X0 = 8, Y0 = 8;
 
-const state = { data: null, base: null, exp: null, thr: 0.90, win: 2, sel: "US", hist: {} };
+const state = { data: null, base: null, exp: null, thr: 0.90, win: 2, sel: "US", hist: {}, mode: "outlook" };
 const $ = (id) => document.getElementById(id);
 const pct = (x, d = 0) => x == null ? "–" : (100 * x).toFixed(d) + "%";
 const fmtDate = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -240,6 +255,38 @@ function fillRow(s) {
   const rows = parts.map(([n, x]) => `${n}: ${small(x)}`);
   if (other != null) rows.push(`Everything else: ${pct(other, 1)}`);
   return `<dt>What's filling the beds</dt><dd>${rows.join("<br>")}<br><span class="sub">Share of staffed beds, week ending ${fmtDate(s.observed_week)}. Only flu is forecast so far.</span></dd>`;
+}
+
+// Flu strains: CDC FluView public health lab results, season to date. Context
+// only: the mix is not used in the outlook (decision log, 2026-12-17).
+const STRAINS = [["h1n1pdm09", "A(H1N1)pdm09", "H1", "--s-h1"], ["h3", "A(H3N2)", "H3", "--s-h3"], ["b", "B", "B", "--s-b"]];
+const STRAIN_MIN_N = 20, STRAIN_DOM = 0.6;  // fewer typed specimens: "too few"; under 60% for the top strain: "mixed"
+const H5_LINK = `<a href="https://www.cdc.gov/bird-flu/situation-summary/index.html" target="_blank" rel="noopener">CDC's bird flu page</a>`;
+function strainMix(geo) {
+  const st = state.base && state.base.strains; const c = st && st.counts[geo];
+  if (!c) return null;
+  const n = c.h1n1pdm09 + c.h3 + c.b + c.h5;  // typed: subtyped A plus B (unsubtyped A left out)
+  const share = (k) => n ? c[k] / n : null;
+  const top = STRAINS.reduce((a, b) => c[b[0]] > c[a[0]] ? b : a);
+  const few = n < STRAIN_MIN_N;
+  return { c, n, share, few, dom: !few && share(top[0]) >= STRAIN_DOM ? top : null };
+}
+const sharePct = (x) => x == null ? "–" : x === 0 ? "0%" : x < 0.005 ? "<1%" : Math.round(100 * x) + "%";
+function strainFill(m) { return !m || m.few ? cssVar("--nodata") : cssVar(m.dom ? m.dom[3] : "--s-mix"); }
+function h5Text(m) {
+  return m && m.c.h5 ? `A(H5) bird flu: ${m.c.h5} detection${m.c.h5 === 1 ? "" : "s"} this season. See ${H5_LINK}.` : "";
+}
+function strainRow(geo) {
+  const m = strainMix(geo); const st = state.base && state.base.strains;
+  if (!m) return "";
+  const when = `season to date, week ending ${fmtDate(st.week)}`;
+  if (m.few) return `<dt>Flu strains this season (state labs)</dt><dd>Too few typed specimens so far (${m.n}).<br><span class="sub">CDC FluView, ${when}.</span></dd>`;
+  const bar = STRAINS.filter(([k]) => m.c[k]).map(([k, , , v]) => `<span style="flex:${m.c[k]};background:var(${v})"></span>`).join("");
+  const h5 = h5Text(m);
+  return `<dt>Flu strains this season (state labs)</dt><dd><div class="strain-bar" aria-hidden="true">${bar}</div>`
+    + STRAINS.map(([k, name]) => `${name} ${sharePct(m.share(k))}`).join(" · ")
+    + (h5 ? `<br>${h5}` : "")
+    + `<br><span class="sub">Of ${m.n.toLocaleString("en-US")} typed specimens, CDC FluView, ${when}. Context only: strain mix is not used in the outlook.</span></dd>`;
 }
 
 function rtRow(rt, when) {
@@ -328,7 +375,16 @@ function buildMap() {
     g.addEventListener("blur", hideTip);
     svg.appendChild(g);
   }
-  // legend
+}
+
+function buildLegend() {
+  if (state.mode === "strains") {
+    $("legend").innerHTML = "Most common strain (60%+ of typed specimens): "
+      + STRAINS.map(([, name, , v]) => `<span><span class="sw" style="background:var(${v})"></span>${name}</span>`).join("")
+      + `<span><span class="sw" style="background:var(--s-mix)"></span>Mixed</span>`
+      + `<span><span class="sw" style="background:var(--nodata)"></span>Fewer than ${STRAIN_MIN_N} typed</span>`;
+    return;
+  }
   const labels = ["0–20%", "20–40%", "40–60%", "60–80%", "80%+"];
   $("legend").innerHTML = (state.win > 1 ? "Chance, at least: " : "Chance: ") + labels.map((l, i) => `<span><span class="sw" style="background:var(--p${i})"></span>${l}</span>`).join("")
     + `<span><span class="sw" style="background:var(--nodata)"></span>No forecast</span>`
@@ -342,7 +398,9 @@ function render() {
   document.querySelectorAll(".win-text").forEach((e) => e.textContent = state.win === 1 ? "1 week" : state.win + " weeks");
   $("thr-value").textContent = thrText;
   const [floor, ceil] = d.probability_floor_ceiling;
-  for (const g of document.querySelectorAll(".tile")) {
+  buildLegend();
+  if (state.mode === "strains") renderStrainTiles();
+  else for (const g of document.querySelectorAll(".tile")) {
     const s = d.states[g.dataset.geo];
     const w = within(s, state.thr, state.win);
     const fill = w ? cssVar(`--p${binOf(w[0])}`) : cssVar("--nodata");
@@ -350,6 +408,7 @@ function render() {
     const ink = w ? inkFor(fill) : cssVar("--text-secondary");
     g.style.color = ink;
     g.querySelectorAll("text").forEach((t) => t.setAttribute("fill", ink));
+    g.querySelector(".pv").setAttribute("font-size", "11");
     g.querySelector(".pv").textContent = w ? probText(w[0], floor, ceil) : "–";
     g.querySelector(".hatch").setAttribute("visibility", s && s.low_coverage ? "visible" : "hidden");
     g.classList.toggle("selected", g.dataset.geo === state.sel);
@@ -359,8 +418,32 @@ function render() {
   renderPanel();
 }
 
+function renderStrainTiles() {
+  for (const g of document.querySelectorAll(".tile")) {
+    const geo = g.dataset.geo; const m = strainMix(geo);
+    const fill = strainFill(m);
+    g.querySelector("rect.bg").setAttribute("fill", fill);
+    const ink = m && !m.few ? inkFor(fill) : cssVar("--text-secondary");
+    g.style.color = ink;
+    g.querySelectorAll("text").forEach((t) => t.setAttribute("fill", ink));
+    g.querySelector(".pv").setAttribute("font-size", "9.5");  // "H1 100%" must fit the tile
+    g.querySelector(".pv").textContent = !m ? "–" : m.few ? "few" : m.dom ? `${m.dom[2]} ${sharePct(m.share(m.dom[0]))}` : "mixed";
+    g.querySelector(".hatch").setAttribute("visibility", "hidden");
+    g.classList.toggle("selected", geo === state.sel);
+    g.setAttribute("aria-label", `${NAMES[geo]}: ${!m ? "no strain data" : m.few ? "too few typed specimens" : STRAINS.map(([k, name]) => `${name} ${sharePct(m.share(k))}`).join(", ")}`);
+  }
+}
+
 function renderTable() {
   const d = state.data; const [floor, ceil] = d.probability_floor_ceiling;
+  if (state.mode === "strains") {
+    document.querySelector("#state-table tbody").innerHTML = ["US", ...GRID.map(([g]) => g).sort((a, b) => NAMES[a].localeCompare(NAMES[b]))].map((g) => {
+      const m = strainMix(g);
+      const cells = m && !m.few ? STRAINS.map(([k]) => `<td>${sharePct(m.share(k))}</td>`).join("") + `<td>${m.c.h5}</td>` : `<td colspan="4">${m ? "Too few typed specimens" : "No data"}</td>`;
+      return `<tr><td><a href="#" data-geo="${g}">${NAMES[g]}</a></td>${cells}<td>${m ? m.n.toLocaleString("en-US") : "–"}</td></tr>`;
+    }).join("");
+    return;
+  }
   const rows = GRID.map(([g]) => [g, d.states[g], within(d.states[g], state.thr, state.win)])
     .sort((a, b) => (b[2] ? b[2][0] : -1) - (a[2] ? a[2][0] : -1) || a[0].localeCompare(b[0]));
   document.querySelector("#state-table tbody").innerHTML = rows.map(([g, s, w]) =>
@@ -372,6 +455,12 @@ function showTip(e, geo) {
   const d = state.data; if (!d) return;
   const s = d.states[geo]; const w = within(s, state.thr, state.win); const [floor, ceil] = d.probability_floor_ceiling;
   const tip = $("tip");
+  if (state.mode === "strains") {
+    const m = strainMix(geo);
+    tip.innerHTML = `<strong>${NAMES[geo]}</strong><br>` + (!m ? "No strain data" : m.few ? `Too few typed specimens (${m.n})`
+      : STRAINS.map(([k, name]) => `${name}: ${sharePct(m.share(k))}`).join("<br>") + (m.c.h5 ? `<br>A(H5): ${m.c.h5}` : "")
+        + `<br><span class="sub">${m.n.toLocaleString("en-US")} typed, season to date</span>`);
+  } else
   tip.innerHTML = `<strong>${NAMES[geo]}</strong><br>Occupied now: ${pct(s && s.occupancy_now, 1)}<br>`
     + (w ? `Chance above ${Math.round(state.thr * 100)}%: <strong>${atLeast(w[0], w[1], floor, ceil)}</strong>${probText(w[0], floor, ceil) !== probText(w[1], floor, ceil) ? ` (up to ${probText(w[1], floor, ceil)})` : ""}` : "No forecast")
     + (s && s.low_coverage ? `<br>Only ${pct(s.reporting_share_matured)} of hospitals reporting` : "");
@@ -407,6 +496,7 @@ function renderPanel() {
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
     ${rtRow(s.cdc_rt, d.cdc_rt_date)}
     ${fillRow(s)}
+    ${strainRow(geo)}
     <dt>Average flu stay, last 8 weeks</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
     <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>` : "";
   const t = d.thresholds.findIndex((x) => Math.abs(x - state.thr) < 1e-9);
@@ -495,9 +585,15 @@ function drawChart(s, hist) {
 
 // controls
 $("thr").addEventListener("input", (e) => { state.thr = Math.round(+e.target.value) / 100; render(); });
-document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+document.querySelectorAll("[data-win]").forEach((b) => b.addEventListener("click", () => {
   state.win = +b.dataset.win;
-  document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  document.querySelectorAll("[data-win]").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  render();
+}));
+document.querySelectorAll("button[data-mode]").forEach((b) => b.addEventListener("click", () => {
+  state.mode = b.dataset.mode;
+  document.documentElement.dataset.mode = state.mode;
+  document.querySelectorAll("button[data-mode]").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
   render();
 }));
 document.querySelector("#state-table").addEventListener("click", (e) => {
@@ -548,6 +644,8 @@ fetch("data/outlook.json").then((r) => r.json()).then((d) => {
   state.data = state.base = d;
   $("disclaimer").firstChild.textContent = d.disclaimer + " ";
   $("exp").checked = false;
+  if (d.strains) $("strain-meta").textContent = `Share of typed specimens, season to date · state public health labs, CDC FluView, week ending ${fmtDate(d.strains.week)}`;
+  else $("mode-row-strains").disabled = true;
   setMeta();
   select("US");
 }).catch(() => { $("meta").textContent = "Data not yet published."; });

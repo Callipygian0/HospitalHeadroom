@@ -174,6 +174,37 @@ def rt_latest(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> tupl
     return d, out
 
 
+STRAIN_MAX_AGE_DAYS = 35  # FluView runs ~2 weeks behind; older than this, treat as stale
+STRAIN_KINDS = ("h1n1pdm09", "h3", "b", "h5", "a_unsubtyped")
+
+
+def strains_latest(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict | None:
+    """Season-to-date flu strain counts from CDC FluView public health labs,
+    per state and 'US', for the newest week known at `as_of`. Context only:
+    nothing here feeds the model (see docs/findings/strains.md)."""
+    rows = con.execute(f"""
+        WITH k AS ({store.as_of_sql(as_of, source='fluview_strains')}),
+        latest AS (SELECT max(target_week) AS d FROM k)
+        SELECT geo, metric, value, (SELECT d FROM latest) FROM k WHERE target_week = (SELECT d FROM latest)
+    """).fetchall()
+    if not rows or rows[0][3] is None:
+        return None
+    d = rows[0][3]
+    ref = as_of or datetime.now(UTC).date()
+    if (ref - d).days > STRAIN_MAX_AGE_DAYS:
+        return None
+    by_geo: dict[str, dict] = {}
+    for geo, metric, value, _ in rows:
+        kind = metric.removeprefix("strain_")
+        if kind in STRAIN_KINDS:
+            by_geo.setdefault(geo, dict.fromkeys(STRAIN_KINDS, 0))[kind] = int(value)
+    return {
+        "week": d.isoformat(),
+        "source": "CDC FluView, public health laboratories, season to date",
+        "counts": by_geo,
+    }
+
+
 def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None, experimental: bool = False) -> dict:
     """Flu-only outlook (M1). Per-week exceedance on a threshold grid, so the
     browser can apply any user threshold and the within-N-weeks bounds
@@ -226,6 +257,7 @@ def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None, exper
         "forecast_source": "CDC FluSight ensemble",
         "forecast_reference_date": ref.isoformat() if ref else None,
         "cdc_rt_date": rt_date.isoformat() if rt_date and rt else None,
+        "strains": strains_latest(con, as_of),
         "thresholds": THRESHOLD_GRID,
         "probability_floor_ceiling": [model.P_FLOOR, model.P_CEIL],
         "disclaimer": DISCLAIMER,

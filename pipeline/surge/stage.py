@@ -10,11 +10,16 @@ from pathlib import Path
 import duckdb
 
 from . import config, store
-from .metrics import NHSN_GEO_COLUMN, NHSN_METRICS, NHSN_REQUIRED_COLUMNS, NHSN_WEEK_COLUMN
+from .metrics import (
+    NHSN_GEO_COLUMN,
+    NHSN_METRICS,
+    NHSN_REQUIRED_COLUMNS,
+    NHSN_WEEK_COLUMN,
+)
 
 log = logging.getLogger(__name__)
 
-STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt")  # census is snapshotted, staged later
+STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "fluview_strains")  # census is snapshotted, staged later
 
 
 class SchemaError(RuntimeError):
@@ -137,6 +142,55 @@ def load_rt(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: date, sn
     return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
 
+# FluView virus ids (public health labs) -> our metrics. Unsubtyped A and
+# "subtyping not performed" are pooled; B lineages are pooled.
+STRAIN_OF_VIRUS = {
+    "AH1SWINE": "strain_h1n1pdm09", "AH3N2": "strain_h3", "AH5": "strain_h5",
+    "B": "strain_b", "BVic": "strain_b", "BYam": "strain_b",
+    "AUNSUB": "strain_a_unsubtyped", "A-Unk": "strain_a_unsubtyped",
+}
+
+
+# FluView reports two cities apart from their states; fold them back in.
+FLUVIEW_CITY_TO_STATE = {"57": "36", "91": "06"}  # New York City -> NY, Los Angeles -> CA
+
+
+def load_fluview(con: duckdb.DuckDBPyConnection, json_path: Path, issue_date: date, snapshot_id: str,
+                 table: str = "incoming") -> int:
+    """FluView public health lab counts, season to date, by state ->
+    strain_<kind> metrics keyed by the newest week of the season (target_week).
+    'US' is the sum of states."""
+    raw = json.loads(json_path.read_text())
+    try:
+        virus = {v["virusid"]: v["description"] for v in raw["viruslist"] if v.get("labtypeid") == 1}
+        fips = {x["stateid"]: str(x["statefips"]).strip() for x in raw["states"]}
+        weeks = {m["mmwrid"]: m["weekend"] for m in raw["mmwr"]}
+        last = raw["data"]["data"][-1]
+        week = date.fromisoformat(weeks[last[0]][:10])
+        lab = next(x for x in last[1] if x[0] == 1)  # public health labs
+        regions = next(x for x in lab[1] if x[0] == 5)[1]  # states
+    except (KeyError, StopIteration, IndexError, TypeError, ValueError) as exc:
+        raise SchemaError(f"{json_path.name}: unexpected FluView layout ({exc})") from exc
+    totals: dict[tuple[str, str], float] = {}
+    for reg in regions:
+        if not isinstance(reg, list) or len(reg) < 2:
+            continue  # the feed carries the odd empty entry
+        code = fips.get(reg[0], "").zfill(2)
+        geo = config.FIPS_TO_ABBR.get(FLUVIEW_CITY_TO_STATE.get(code, code))
+        if geo is None or not isinstance(reg[1], list):
+            continue  # territories we don't cover
+        for v in reg[1]:
+            metric = STRAIN_OF_VIRUS.get(virus.get(v[0], ""))
+            if metric is None or v[1] is None:
+                continue
+            for g in (geo, "US"):
+                totals[(metric, g)] = totals.get((metric, g), 0.0) + float(v[1])
+    rows = [("fluview_strains", m, g, week, issue_date, value, snapshot_id) for (m, g), value in totals.items()]
+    con.execute(f"CREATE OR REPLACE TEMP TABLE {table} AS SELECT * FROM obs WHERE false")
+    con.executemany(f"INSERT INTO {table} VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+    return len(rows)
+
+
 def apply_snapshot(con: duckdb.DuckDBPyConnection, folder: Path) -> dict[str, int]:
     """Stage one raw snapshot folder into `obs`. Returns rows added per source."""
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -145,7 +199,9 @@ def apply_snapshot(con: duckdb.DuckDBPyConnection, folder: Path) -> dict[str, in
         entry = manifest["files"].get(name)
         if not entry or entry.get("error"):
             continue
-        if name == "cdc_rt":
+        if name == "fluview_strains":
+            load_fluview(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
+        elif name == "cdc_rt":
             load_rt(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         else:
             load_nhsn(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"], source=name)
