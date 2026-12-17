@@ -54,3 +54,21 @@ def test_nothing_mature_yet_gives_empty_record():
     led = _led([_row(datetime.fromisoformat("2026-11-08T00:00"), "WA", 0, 0.85, [0.6, 0.1])])
     k = scorecard.mark(con, led)["kinds"]["default"]
     assert k["rounds_marked"] == 0 and k["range_80"] == {"n": 0}
+
+
+def test_skill_against_naive_on_shared_forecasts():
+    con = store.connect(empty=True)
+    for h, occ in enumerate([0.86, 0.91, 0.75]):
+        _obs(con, "WA", REF + timedelta(days=7 * h), occ)
+    _obs(con, "WA", REF + timedelta(days=7 * 4), 0.8)
+    t = datetime.fromisoformat("2026-11-10T00:00")
+    led = _led([
+        _row(t, "WA", 0, 0.85, [0.9, 0.1]),  # sharp and right (0.86: above 85, below 90)
+        _row(t, "WA", 0, 0.80, [0.5, 0.5], kind="naive"),
+        _row(t, "WA", 1, 0.85, [0.9, 0.1]),  # only ours: not in the comparison
+    ])
+    doc = scorecard.mark(con, led)
+    v = doc["kinds"]["default"]["vs_naive"]
+    assert v["n"] == 2
+    assert v["brier"] == 0.01 and v["brier_naive"] == 0.25 and v["skill"] == 0.96
+    assert "vs_naive" not in doc["kinds"]["naive"] and "marks" not in doc["kinds"]["naive"]

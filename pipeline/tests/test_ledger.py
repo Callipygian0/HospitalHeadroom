@@ -56,3 +56,42 @@ def test_experimental_kept_apart_and_survives_save(tmp_path):
     back = ledger.connect(path=path)
     assert back.execute("SELECT kind, count(*) FROM ledger GROUP BY kind ORDER BY kind").fetchall() == [
         ("default", 2), ("experimental", 2)]
+
+
+def _store_with_history():
+    from datetime import date, timedelta
+
+    from surge import store
+    con = store.connect(empty=True)
+    start = date(2025, 12, 6)
+    for i in range(53):  # alternating 0.80 / 0.82: one-week changes of +-2 points
+        wk = start + timedelta(days=7 * i)
+        occ = 0.80 if i % 2 == 0 else 0.82
+        for metric, v in (("inpatient_beds", 1000.0), ("inpatient_beds_occupied", occ * 1000)):
+            con.execute("INSERT INTO obs VALUES ('nhsn', ?, 'WA', ?, ?, ?, 's')", [metric, wk, wk + timedelta(days=10), v])
+    return con
+
+
+def test_naive_baseline_frozen_beside_default_once(tmp_path):
+    con = ledger.connect(path=tmp_path / "none.parquet")
+    st = _store_with_history()
+    t = datetime(2026, 12, 17, 19, tzinfo=UTC)
+    added = ledger.record(con, _write(tmp_path, _doc()), "snap1", "abc", t, store_con=st)
+    assert added == {"default": 2, "naive": 2}
+    rows = con.execute("""SELECT model, p50, p10, p90, exceed, snapshot_id, recorded_at FROM ledger
+                          WHERE kind = 'naive' ORDER BY target_week""").fetchall()
+    assert all(r[0] == ledger.NAIVE_MODEL and r[1] == 0.89 for r in rows)  # beds stay where they were
+    assert rows[0][2] < 0.89 < rows[0][3]
+    assert rows[0][4][0] > 0.5 > rows[0][4][1]  # above 85% likely, above 90% not
+    assert rows[0][5] == "snap1" and rows[0][6] == t.replace(tzinfo=None)
+    again = ledger.record(con, _write(tmp_path, _doc()), "snap2", "abc", store_con=st)
+    assert again == {"default": 0, "naive": 0}
+
+
+def test_naive_backfilled_for_a_default_recorded_before_it_existed(tmp_path):
+    con = ledger.connect(path=tmp_path / "none.parquet")
+    t = datetime(2026, 12, 17, 19, tzinfo=UTC)
+    ledger.record(con, _write(tmp_path, _doc()), "snap1", "abc", t)  # no store: no naive
+    added = ledger.record(con, _write(tmp_path, _doc()), "snap2", "abc", store_con=_store_with_history())
+    assert added == {"default": 0, "naive": 2}
+    assert con.execute("SELECT DISTINCT snapshot_id FROM ledger WHERE kind = 'naive'").fetchall() == [("snap1",)]
