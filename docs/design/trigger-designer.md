@@ -31,7 +31,7 @@ All backtests skip the voluntary-reporting gap (May–Nov 2024).
 3. **How honest the replay is**: pseudo-real-time now, or wait for true data vintages.
 4. **Where it runs**: precomputed signals, rules evaluated in the browser.
 
-### 1. What counts as a surge — recommended
+### 1. What counts as a surge — **Accepted** (Maria, 2026-12-17): surge line, default 90%
 The user sets a **surge line** (default: occupancy 90%). A *surge* is a run of
 weeks at or above it. For each plan:
 - **Lead time**: weeks from the plan firing to the first week of the surge.
