@@ -29,8 +29,8 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-pages
+    outputs:
+      publish: ${{ steps.pipe.outputs.exit == '0' && steps.pipe.outputs.changed == 'true' }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -90,7 +90,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/LATEST.json
           git commit -m "data: snapshot ${{ steps.pipe.outputs.snapshot_id }}"
-          git push
+          # main may have moved since checkout (a merge, or an earlier attempt of this run)
+          for i in 1 2 3; do git pull --rebase origin main && git push && exit 0; sleep $((i * 10)); done
+          exit 1
 
       - name: Assemble site
         if: steps.pipe.outputs.exit == '0' && steps.pipe.outputs.changed == 'true'
@@ -102,5 +104,16 @@ jobs:
         with:
           path: _site
 
+  # A separate job, so a failed deploy (GitHub Pages hiccup) can be retried with
+  # "Re-run failed jobs" without re-running the pipeline.
+  deploy:
+    needs: run
+    if: needs.run.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/deploy-pages@v4
-        if: steps.pipe.outputs.exit == '0' && steps.pipe.outputs.changed == 'true'
+        id: deployment
