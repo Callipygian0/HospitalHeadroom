@@ -14,7 +14,7 @@ import httpx
 
 SOCRATA = "https://data.cdc.gov"
 TIMEOUT = httpx.Timeout(60.0, connect=20.0)
-USER_AGENT = "surge-countdown-pipeline (+open-source public-health tool)"
+USER_AGENT = "hospitalheadroom-pipeline (+open-source public-health tool)"
 
 
 @dataclass(frozen=True)

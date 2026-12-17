@@ -1,8 +1,10 @@
-# Headroom
+# HospitalHeadroom
+
+Hospital bed pressure monitoring.
 
 *Will US hospitals run out of room, and will your plan kick in in time?*
 
-An open tool that turns CDC's official forecasts into beds-occupied projections, threshold probabilities and testable trigger decisions. Working repo name: `surge-countdown`.
+An open tool that turns CDC's official forecasts into beds-occupied projections, threshold probabilities and testable trigger decisions.
 
 > **Experimental. Not official guidance. Not for clinical or operational use without local judgement.**
 
