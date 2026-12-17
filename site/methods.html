@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Methods — Headroom</title>
+<meta name="description" content="How Headroom turns CDC hospital data and CDC's official flu forecasts into the chance that hospital beds pass a threshold, and how well that has worked.">
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #faf7f2;
+    --surface-1: #faf7f2;
+    --border: #d9d2c5;
+    --rule: #1b1a17;
+    --text-primary: #1b1a17;
+    --text-secondary: #6b6458;
+    --accent: #22396b;
+    --flag-red: #a8313a;
+    --nodata: #ebe5da;
+    --band: rgba(194, 90, 32, 0.16);
+    --line: #1b1a17;
+    --proj: #a8313a;
+    --threshold: #1b1a17;
+    --warn-bg: transparent;
+    --warn-border: #1b1a17;
+    --p0: #c6ad8d; --p1: #cc8250; --p2: #b05722; --p3: #823311; --p4: #4f1d0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-0: #1a1714; --surface-1: #1a1714; --border: #3a342d; --rule: #ece6dc;
+      --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
+      --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
+      --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
+      --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
+    }
+  }
+  :root[data-theme="dark"] {
+      color-scheme: dark;
+      --surface-0: #1a1714; --surface-1: #1a1714; --border: #3a342d; --rule: #ece6dc;
+      --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
+      --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
+      --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
+      --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* Bulletin: serif for headings and headline figures, sans for controls and data */
+  h1, h2, .brand, .headline, .warn, summary, footer strong { font-family: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif; }
+  a { color: var(--accent); }
+  header { background: var(--surface-0); color: var(--text-primary); position: relative; padding-bottom: 6px; }
+  /* masthead rule: a quiet nod to the flag, navy over red */
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
+    background: linear-gradient(var(--accent) 0 2px, transparent 2px 4px, var(--flag-red) 4px 6px); }
+  header .brand .star { color: var(--flag-red); font-size: .55em; vertical-align: .55em; margin-left: .12em; }
+  header .inner { max-width: 74rem; margin: 0 auto; padding: .7rem 1rem; display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+  header .inner { padding-top: 1rem; padding-bottom: .75rem; }
+  header .brand { font-weight: 700; font-size: 1.85rem; letter-spacing: -.01em; line-height: 1; }
+  header .brand small { font-weight: 400; font-style: italic; color: var(--text-secondary); margin-left: .55rem; font-size: .95rem; letter-spacing: 0; }
+  header nav { margin-left: auto; display: flex; gap: 1.2rem; font-size: .92rem; }
+  header nav a { color: var(--text-primary); text-decoration: none; opacity: .6; font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; }
+  header nav a[aria-current="page"] { opacity: 1; border-bottom: 2px solid var(--flag-red); padding-bottom: 3px; }
+  header nav a[aria-disabled="true"] { cursor: default; }
+  main { max-width: 74rem; margin: 0 auto; padding: 1rem; }
+  .warn { border-top: 1px solid var(--warn-border); border-bottom: 1px solid var(--warn-border); padding: .5rem 0; margin: 0 0 1.5rem; font-size: .98rem; font-style: italic; font-family: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif; }
+  article { max-width: 44rem; }
+  article h1 { font-size: 2rem; margin: .6rem 0 .3rem; line-height: 1.15; }
+  article h2 { font-size: 1.35rem; margin: 2rem 0 .4rem; padding-top: .6rem; border-top: 1px solid var(--rule); }
+  article p, article li { font-size: 1rem; line-height: 1.6; }
+  article .lede { font-size: 1.1rem; color: var(--text-secondary); margin-top: 0; }
+  .formula { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9rem; background: transparent; border-left: 2px solid var(--accent); padding: .3rem .8rem; margin: .6rem 0; overflow-x: auto; }
+  table { border-collapse: collapse; font-size: .92rem; margin: .6rem 0; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .35rem .8rem .35rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-weight: 600; color: var(--text-secondary); }
+  td.n { text-align: right; }
+  footer { max-width: 74rem; margin: 0 auto; padding: 0 1rem 2rem; color: var(--text-secondary); font-size: .8rem; }
+  footer .credit { margin-top: .3rem; }
+</style>
+</head>
+<body>
+<header>
+  <div class="inner">
+    <div class="brand"><a href="./" style="color:inherit;text-decoration:none">Headroom</a><span class="star" aria-hidden="true">★</span><small>HospitalHeadroom.org</small></div>
+    <nav aria-label="Main">
+      <a href="./">Outlook</a>
+      <a aria-disabled="true" title="Coming soon">Trigger Designer</a>
+      <a aria-disabled="true" title="Coming soon">Backtest</a>
+      <a href="methods.html" aria-current="page">Methods</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<p class="warn">Experimental. Not official guidance. Not for clinical or operational use without local judgement. For the authoritative current picture, see <a href="https://www.cdc.gov/nhsn/psc/hospital-respiratory-dashboard.html">CDC's hospital respiratory data dashboard</a>.</p>
+
+<article>
+<h1>Methods</h1>
+<p class="lede">How Headroom turns CDC's hospital data and CDC's official flu forecasts into "the chance beds pass your threshold", what it leaves out, and how well it has worked so far.</p>
+
+<h2>What it shows</h2>
+<p>For each state, the chance that the share of staffed inpatient beds that are occupied passes a threshold you choose (60–100%), in each of the next few weeks and at any point within 1, 2 or 3 weeks. Headroom makes <strong>no forecasts of its own</strong>. It converts CDC's official ensemble forecast of flu <em>admissions</em> into beds <em>occupied</em>, which is the part CDC's tools leave out.</p>
+<p>This first version covers <strong>flu only</strong>. COVID-19 and RSV patients are counted in the beds already occupied, but their future rises and falls are not forecast yet. They are planned for the next milestone.</p>
+
+<h2>Data</h2>
+<table>
+<tr><th>Source</th><th>Used for</th></tr>
+<tr><td><a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">CDC NHSN Hospital Respiratory Data</a>, weekly final release</td><td>Beds, beds occupied, flu patients and flu admissions by state; share of hospitals reporting</td></tr>
+<tr><td><a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">CDC FluSight ensemble</a></td><td>Forecasts of weekly flu admissions, 0–3 weeks ahead, as quantiles</td></tr>
+<tr><td><a href="https://www.cdc.gov/cfa-modeling-and-forecasting/rt-estimates/">CDC Current Epidemic Trends (Rt)</a></td><td>The "infection trend" line in each state's panel, shown exactly as CDC labels it</td></tr>
+<tr><td>CDC NHSN preliminary mid-week release</td><td>Only the optional "Experimental: latest data" view</td></tr>
+</table>
+<p>The pipeline checks the sources twice a day. Every download is kept as a dated snapshot, stored so that any past day's data can be replayed exactly as it was known then. Reporting was voluntary from May to October 2024; those weeks are flagged and left out of all estimates.</p>
+
+<h2>From admissions to beds</h2>
+<p><strong>Length of stay.</strong> On average, beds occupied ≈ admissions × length of stay (Little's law). For each state, over the last 8 weeks:</p>
+<div class="formula">stay = flu patients in hospital ÷ weekly flu admissions</div>
+<p>Small states, with few admissions, are pulled towards the national figure, and stays are kept between 2 and 14 days.</p>
+<p><strong>Projection.</strong> For each forecast week:</p>
+<div class="formula">occupancy = everything-else share + stay × flu admissions ÷ staffed beds</div>
+<p>Staffed beds are taken from the week two weeks back, because the newest week is always under-reported: late hospitals fill it in over the following week or two.</p>
+
+<h2>Everything else in hospital</h2>
+<p>Flu is usually a small slice of occupied beds; the rest is everything else. That share moves by 2–3 percentage points over a few weeks, about as much as flu's entire share, so it cannot be held fixed.</p>
+<ul>
+<li><strong>Holidays.</strong> Every year, planned care drops at Thanksgiving and Christmas and returns in early January. Headroom learns each state's usual movement from past seasons, matching weeks by their position relative to the holidays rather than by date. Each state's estimate is blended with the national pattern. Only seasons from 2022–23 onwards are used, because COVID-19 waves made earlier Januaries unrepresentative.</li>
+<li><strong>Everything else that varies.</strong> What is left after the holiday pattern is treated as random, with each state's own week-to-week variation over the last two years. Around the holidays, the variation between years in the size of the holiday dip is added on top.</li>
+</ul>
+
+<h2>From projections to chances</h2>
+<p>For each week, the chance of passing your threshold comes from combining CDC's forecast spread with the "everything else" spread. Chances beyond CDC's outermost forecast quantiles are shown as "&lt;1%" or "&gt;99%".</p>
+<p><strong>Within 2 or 3 weeks.</strong> Without knowing how forecast errors in consecutive weeks are linked, the chance of crossing at <em>any</em> point is only known to lie in a range:</p>
+<div class="formula">largest single-week chance ≤ chance within N weeks ≤ sum of weekly chances</div>
+<p>The map and headline show the lower end as "at least". In the backtest, what happened was at or above the lower end in every probability band. In big flu seasons the truth drifted towards the upper end.</p>
+
+<h2>Experimental: latest data</h2>
+<p>CDC's preliminary release arrives mid-week, before many hospitals have reported. The experimental view uses it and scales up the newest week's bed count for hospitals that have not reported yet. It is clearly labelled, may be inaccurate, and keeps a running track record of how its estimates compared with the final figures.</p>
+
+<h2>How well it works</h2>
+<p>The model has been backtested in "pseudo-real time": for 90 CDC forecast rounds from 2023 to 2026, it was rerun using only data that would have been available then (with a two-week reporting lag), and compared with what happened.</p>
+<table>
+<tr><th>Measure</th><th class="n">Result</th></tr>
+<tr><td>Accuracy vs a naive "no change" forecast (Brier skill)</td><td class="n">+11%</td></tr>
+<tr><td>80% range contained the outcome</td><td class="n">81%</td></tr>
+<tr><td>… in December</td><td class="n">71%</td></tr>
+<tr><td>… in January</td><td class="n">74%</td></tr>
+</table>
+<p><strong>Not yet calibrated.</strong> The ranges are still too narrow around Christmas and New Year, above all in the record 2024–25 flu season, when CDC's flu forecasts themselves missed. Only three seasons can be backtested so far. Full reports, including what was tried and rejected: <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-calibration.md">calibration</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-seasonal.md">holiday calendar</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-holiday-bands.md">holiday ranges</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-headline.md">headline wording</a>.</p>
+
+<h2>Known gaps</h2>
+<ul>
+<li>Flu only, for now. A COVID-19 or RSV surge will show up only once it is already in the beds.</li>
+<li>States below 80% of hospitals reporting are hatched on the map; treat them with caution.</li>
+<li>CDC's ensemble may miss sudden changes. The infection trend line (CDC Rt) is shown alongside as a check.</li>
+<li>Staffed capacity is taken as it stands; hospitals adding or closing beds is not forecast.</li>
+<li>Bed counts are statewide. A full state can hide a hospital with room, and the reverse.</li>
+</ul>
+
+<h2>Decisions and code</h2>
+<p>Every method choice, including what was tried and rejected, is recorded in the <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/decision-log.md">decision log</a>. The code is open source under the MIT licence on <a href="https://github.com/Callipygian0/HospitalHeadroom">GitHub</a>, written with an AI coding assistant under Maria Jones's direction.</p>
+</article>
+</main>
+
+<footer>
+  <p class="credit">Made by <strong>Maria Jones</strong> · Independent project, not affiliated with CDC ·
+    <a href="https://github.com/Callipygian0/HospitalHeadroom/issues">Questions or corrections</a></p>
+</footer>
+</body>
+</html>
