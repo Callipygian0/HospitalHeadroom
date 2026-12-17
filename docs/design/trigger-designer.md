@@ -42,7 +42,7 @@ weeks at or above it. For each plan:
 Alternative: score against each season's peak. Rejected: every season has a
 peak, even a mild one, so plans would be rewarded for firing in calm years.
 
-### 2. Rule shape — recommended
+### 2. Rule shape — **Accepted** (Maria, 2026-12-17)
 - Up to 4 conditions, joined by **all of** (AND) or **any of** (OR). No nesting in v1.
 - **Minimum duration**: "true for N weeks in a row" (1–3).
 - **Stand-down**: its own rule (default: occupancy below the surge line minus
