@@ -89,12 +89,13 @@ def _write_latest(run_id: str, manifest: dict | None, gates: dict, con) -> None:
             name: {k: e.get(k) for k in ("sha256", "bytes", "source_updated_at", "fetched_at", "error")}
             for name, e in manifest["files"].items()
         }
-    latest_round = con.execute("SELECT max(reference_date) FROM fc").fetchone()[0]
+    rounds = dict(con.execute("SELECT source, max(reference_date) FROM fc GROUP BY source").fetchall())
     latest = {
         "snapshot_id": run_id,
         "published_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "sources": sources,
-        "forecast_rounds": {"flusight": latest_round.isoformat() if latest_round else None},
+        "forecast_rounds": {h.source: (rounds[h.source].isoformat() if rounds.get(h.source) else None)
+                            for h in forecasts.HUBS},
         "gates": gates,
     }
     config.LATEST.write_text(json.dumps(latest, indent=2) + "\n")
