@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trigger Designer — Headroom</title>
+<meta name="description" content="Experimental: write a hospital surge-plan trigger rule from CDC signals and Headroom's bed outlook, and see how it would have performed in past seasons, state by state.">
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #faf7f2; --surface-1: #faf7f2; --border: #d9d2c5; --rule: #1b1a17;
+    --text-primary: #1b1a17; --text-secondary: #6b6458; --accent: #22396b; --flag-red: #a8313a;
+    --line: #1b1a17; --warn-border: #1b1a17;
+    --on: rgba(34, 57, 107, 0.13);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-0: #1a1714; --surface-1: #1a1714; --border: #3a342d; --rule: #ece6dc;
+      --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
+      --line: #ece6dc; --warn-border: #ece6dc; --on: rgba(157, 182, 227, 0.17);
+    }
+  }
+  :root[data-theme="dark"] {
+      color-scheme: dark;
+      --surface-0: #1a1714; --surface-1: #1a1714; --border: #3a342d; --rule: #ece6dc;
+      --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
+      --line: #ece6dc; --warn-border: #ece6dc; --on: rgba(157, 182, 227, 0.17);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1, h2, .brand, .warn, .big, footer strong { font-family: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif; }
+  a { color: var(--accent); }
+  header { position: relative; padding-bottom: 6px; }
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
+    background: linear-gradient(var(--accent) 0 2px, transparent 2px 4px, var(--flag-red) 4px 6px); }
+  header .brand .star { color: var(--flag-red); font-size: .55em; vertical-align: .55em; margin-left: .12em; }
+  header .inner { max-width: 74rem; margin: 0 auto; padding: 1rem 1rem .75rem; display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+  header .brand { font-weight: 700; font-size: 1.85rem; letter-spacing: -.01em; line-height: 1; }
+  header .brand small { font-weight: 400; font-style: italic; color: var(--text-secondary); margin-left: .55rem; font-size: .95rem; }
+  header nav { margin-left: auto; display: flex; gap: 1.2rem; }
+  header nav a { color: var(--text-primary); text-decoration: none; opacity: .6; font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; }
+  header nav a[aria-current="page"] { opacity: 1; border-bottom: 2px solid var(--flag-red); padding-bottom: 3px; }
+  header nav a[aria-disabled="true"] { cursor: default; }
+  main { max-width: 74rem; margin: 0 auto; padding: 1rem; }
+  .warn { border-top: 1px solid var(--warn-border); border-bottom: 1px solid var(--warn-border); padding: .5rem 0; margin: 0 0 1rem; font-size: .98rem; font-style: italic; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 1.5rem; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .card { border-top: 1px solid var(--rule); padding-top: 1rem; }
+  h1 { font-size: 1.85rem; line-height: 1.15; margin: 0 0 .35rem; }
+  h2 { font-size: 1.3rem; margin: 0 0 .5rem; }
+  .sub { color: var(--text-secondary); font-size: .85rem; margin: 0 0 .8rem; }
+  fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+  legend { font-weight: 600; font-size: .9rem; margin-bottom: .35rem; padding: 0; }
+  label { font-size: .9rem; }
+  select, input[type="number"], input[type="text"] { font: inherit; font-size: .9rem; color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 6px; padding: .25rem .4rem; }
+  input[type="number"] { width: 4.6rem; font-variant-numeric: tabular-nums; }
+  input[type="text"] { width: 100%; }
+  .cond { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .55rem 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
+  .cond .rm { margin-left: auto; }
+  button { font: inherit; font-size: .88rem; cursor: pointer; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: .28rem .7rem; }
+  button.primary { background: var(--text-primary); color: var(--surface-0); border-color: var(--text-primary); }
+  button:disabled { opacity: .45; cursor: default; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-0); }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .45rem 0; font-size: .9rem; }
+  .presets { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; margin: .4rem 0 .8rem; }
+  @media (max-width: 520px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .tile .big { font-size: 1.9rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tile .lab { font-size: .8rem; color: var(--text-secondary); }
+  #chart { width: 100%; height: auto; display: block; margin: .4rem 0; }
+  #chart text { font: 11px system-ui, sans-serif; fill: var(--text-secondary); }
+  .legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .8rem; color: var(--text-secondary); }
+  .legend svg { vertical-align: -2px; margin-right: .3rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; margin: .4rem 0 1rem; }
+  th, td { padding: .3rem .45rem; border-bottom: 1px solid var(--border); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; }
+  caption { caption-side: top; text-align: left; font-weight: 600; font-size: .9rem; padding-bottom: .2rem; }
+  .note { font-size: .82rem; color: var(--text-secondary); }
+  .tooltip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    padding: .4rem .6rem; font-size: .82rem; box-shadow: 0 4px 14px rgba(0,0,0,.15); z-index: 10; max-width: 18rem; }
+  .tooltip[hidden] { display: none; }
+  footer { max-width: 74rem; margin: 0 auto; padding: 0 1rem 2rem; color: var(--text-secondary); font-size: .8rem; }
+</style>
+</head>
+<body>
+<header>
+  <div class="inner">
+    <div class="brand"><a href="./" style="color:inherit;text-decoration:none">Headroom</a><span class="star" aria-hidden="true">★</span><small>HospitalHeadroom.org</small></div>
+    <nav aria-label="Main">
+      <a href="./">Outlook</a>
+      <a href="trigger.html" aria-current="page">Trigger Designer</a>
+      <a aria-disabled="true" title="Coming soon">Backtest</a>
+      <a href="methods.html">Methods</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <p class="warn">Experimental. Not official guidance. A tool for testing ideas about hospital surge plans, not a recommendation to act.
+    For the authoritative current picture, see <a href="https://www.cdc.gov/nhsn/psc/hospital-respiratory-dashboard.html">CDC's hospital respiratory data dashboard</a>.</p>
+
+  <div class="layout">
+    <section class="card" aria-labelledby="plan-title">
+      <h1 id="plan-title">Trigger Designer</h1>
+      <p class="sub">Write a rule for when a hospital surge plan should start, then see how it would have done in past seasons.</p>
+      <div class="presets" aria-label="Example plans">
+        <button type="button" data-preset="beds">Example: beds 85%+</button>
+        <button type="button" data-preset="chance">Example: outlook 30%+</button>
+        <button type="button" data-preset="growth">Example: admissions rising</button>
+      </div>
+
+      <fieldset>
+        <legend><label for="name">Plan name</label></legend>
+        <input id="name" type="text" maxlength="60" placeholder="e.g. Plan B: defer elective surgery">
+      </fieldset>
+
+      <fieldset>
+        <legend>Start the plan when <span class="seg" role="group" aria-label="Join conditions">
+          <button type="button" data-join="all" aria-pressed="true">all</button><button type="button" data-join="any" aria-pressed="false">any</button>
+        </span> of these are true</legend>
+        <div id="conds"></div>
+        <div class="row"><button type="button" id="add">+ Add condition</button> <span class="note">Up to 4.</span></div>
+        <div class="row"><label for="minw">…for</label> <select id="minw"><option>1</option><option>2</option><option>3</option></select> week(s) in a row.</div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Stand down when</legend>
+        <div class="row"><label for="sd-gap">beds occupied are more than</label> <input id="sd-gap" type="number" min="0" max="20" step="1" value="5"> points below the surge line
+          <label for="sd-weeks">for</label> <select id="sd-weeks"><option>1</option><option selected>2</option><option>3</option></select> week(s) in a row.</div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Score it against</legend>
+        <div class="row">A surge is <span class="seg" role="group" aria-label="Surge line">
+          <button type="button" data-mode="relative" aria-pressed="true">this state's busiest weeks</button><button type="button" data-mode="fixed" aria-pressed="false">a fixed level</button></span></div>
+        <div class="row" id="row-rel"><label for="top">the busiest</label> <select id="top"><option value="5">5%</option><option value="10" selected>10%</option><option value="20">20%</option></select> of weeks since October 2022, for the state you pick.</div>
+        <div class="row" id="row-fix" hidden><label for="line">beds occupied at or above</label> <input id="line" type="number" min="70" max="100" step="1" value="90">%</div>
+        <div class="row"><label for="geo">State</label> <select id="geo"></select></div>
+      </fieldset>
+      <div class="row"><button type="button" class="primary" id="share">Copy link to this plan</button> <span class="note" id="share-note" role="status"></span></div>
+    </section>
+
+    <section class="card" aria-live="polite" aria-labelledby="res-title">
+      <h2 id="res-title">How it would have done</h2>
+      <p class="sub" id="res-sub">Loading…</p>
+      <div class="tiles" id="tiles"></div>
+      <p class="note" id="hint" role="status"></p>
+      <svg id="chart" viewBox="0 0 640 250" role="img" aria-label="Bed occupancy over time, with the weeks the plan was in effect"></svg>
+      <div class="legend" id="legend"></div>
+      <table id="surges"><caption>Surges (weeks at or above the surge line)</caption><thead><tr><th scope="col">Started</th><th scope="col">Weeks</th><th scope="col">Peak</th><th scope="col">Plan</th></tr></thead><tbody></tbody></table>
+      <table id="fires"><caption>Times the plan started</caption><thead><tr><th scope="col">Date</th><th scope="col">What followed</th></tr></thead><tbody></tbody></table>
+      <details>
+        <summary>Score this plan in every state</summary>
+        <p class="note" id="all-note">Loads every state's history (about 5 MB).</p>
+        <button type="button" id="all-run">Score every state</button>
+        <table id="all"><thead><tr><th scope="col">State</th><th scope="col">Surges</th><th scope="col">Caught</th><th scope="col">Missed</th><th scope="col">False alarms</th><th scope="col">Median warning</th><th scope="col">Weeks in effect</th></tr></thead><tbody></tbody></table>
+      </details>
+      <p class="note"><strong>How this is replayed.</strong> Each week uses only what a planner could have known then: hospital data from two weeks earlier, and CDC forecasts as published.
+        It uses later-corrected figures rather than the first ones reported, so results may be a little flattering. Rules that use Headroom's outlook can only be scored from the 2023–24 season, when CDC's forecast archive begins.
+        By default a surge is a run of weeks in the state's own busiest 10% since October 2022: statewide figures rarely reach a fixed level like 90%, even when many hospitals are full.
+        A dip below the line of one or two weeks (such as the Christmas lull) doesn't end a surge. That line uses the whole history, but only to define what counted as a surge; the plan itself never sees it. A surge counts as <em>caught</em> if the plan was on, or started, in the 4 weeks before it began; a start counts as a <em>false alarm</em> if no surge followed within 4 weeks.
+        CDC's Rt trend can't be replayed yet (our copy only goes back to September 2026). See <a href="methods.html#triggers">Methods</a>.</p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p>Data: <a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">CDC NHSN Hospital Respiratory Data</a> ·
+    Forecasts: <a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">CDC FluSight ensemble</a> · <a href="methods.html">Methods</a> ·
+    Plans stay in your browser and in the link you share. No accounts, no tracking.</p>
+  <p>Made by <strong>Maria Jones</strong> · Independent project, not affiliated with CDC ·
+    <a href="https://github.com/Callipygian0/HospitalHeadroom/issues">Questions or corrections</a></p>
+</footer>
+<div class="tooltip" id="tip" role="tooltip" hidden></div>
+
+<script src="trigger-engine.js"></script>
+<script>
+const E = window.TriggerEngine;
+const $ = (id) => document.getElementById(id);
+const NAMES = {AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming",US:"United States"};
+const SVGNS = "http://www.w3.org/2000/svg";
+const VIRUS = { resp: "flu, COVID-19 and RSV", flu: "flu", covid: "COVID-19", rsv: "RSV" };
+const PRESETS = {
+  beds: { name: "Beds 85%+", join: "all", minWeeks: 1, conditions: [{ signal: "occupancy", op: ">=", value: 85 }] },
+  chance: { name: "Outlook 30%+", join: "all", minWeeks: 1, conditions: [{ signal: "chance", threshold: 85, window: 2, op: ">=", value: 30 }] },
+  growth: { name: "Admissions rising", join: "all", minWeeks: 2, conditions: [{ signal: "growth", virus: "resp", op: ">=", value: 15 }, { signal: "occupancy", op: ">=", value: 80 }] },
+};
+const DEFAULT = { geo: "US", surgeMode: "relative", surgeTop: 10, surgeLine: 90, standDown: { gap: 5, weeks: 2 }, ...PRESETS.beds };
+let plan = null; const cache = {};
+
+const fmt = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const clamp = (v, lo, hi, d) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d;
+
+function sanitise(p) {  // plans arrive from links: keep only what the engine understands
+  const conds = (Array.isArray(p.conditions) ? p.conditions : []).slice(0, 4).map((c) => {
+    const signal = ["occupancy", "growth", "chance"].includes(c.signal) ? c.signal : "occupancy";
+    const out = { signal, op: c.op === "<=" ? "<=" : ">=", value: clamp(c.value, -100, 1000, 85) };
+    if (signal === "growth") out.virus = VIRUS[c.virus] ? c.virus : "resp";
+    if (signal === "chance") { out.threshold = Math.round(clamp(c.threshold, 70, 100, 90)); out.window = Math.round(clamp(c.window, 1, 3, 2)); }
+    return out;
+  });
+  return {
+    name: typeof p.name === "string" ? p.name.slice(0, 60) : "",
+    geo: NAMES[p.geo] ? p.geo : "US",
+    join: p.join === "any" ? "any" : "all",
+    minWeeks: Math.round(clamp(p.minWeeks, 1, 3, 1)),
+    surgeMode: p.surgeMode === "fixed" ? "fixed" : "relative",
+    surgeTop: [5, 10, 20].includes(+p.surgeTop) ? +p.surgeTop : 10,
+    surgeLine: clamp(p.surgeLine, 70, 100, 90),
+    standDown: { gap: clamp(p.standDown && p.standDown.gap, 0, 20, 5), weeks: Math.round(clamp(p.standDown && p.standDown.weeks, 1, 3, 2)) },
+    conditions: conds.length ? conds : [{ signal: "occupancy", op: ">=", value: 85 }],
+  };
+}
+
+function loadPlan() {
+  const m = location.hash.match(/p=([\w-]+)/);
+  if (m) { try { return sanitise(E.decode(m[1])); } catch { /* fall through */ } }
+  try { const s = localStorage.getItem("headroom-plan"); if (s) return sanitise(JSON.parse(s)); } catch { /* private mode */ }
+  return sanitise(DEFAULT);
+}
+function savePlan() {
+  history.replaceState(null, "", "#p=" + E.encode(plan));
+  try { localStorage.setItem("headroom-plan", JSON.stringify(plan)); } catch { /* private mode */ }
+}
+
+// ---- form
+function condRow(c, k) {
+  const opts = (vals, cur) => vals.map(([v, t, dis]) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}${dis ? " disabled" : ""}>${t}</option>`).join("");
+  let mid = "";
+  if (c.signal === "growth") mid = `of <select data-k="virus" aria-label="Which admissions">${opts(Object.entries(VIRUS), c.virus)}</select> admissions, week on week,`;
+  if (c.signal === "chance") mid = `of passing <select data-k="threshold" aria-label="Threshold">${opts([...Array(31)].map((_, i) => [70 + i, 70 + i + "%"]), c.threshold)}</select>
+    within <select data-k="window" aria-label="Window">${opts([[1, "1 week"], [2, "2 weeks"], [3, "3 weeks"]], c.window)}</select>,`;
+  return `<div class="cond" data-i="${k}">
+    <select data-k="signal" aria-label="Signal">${opts([["occupancy", "Beds occupied (CDC)"], ["growth", "Change in admissions"], ["chance", "Headroom's chance (at least)"], ["rt", "CDC Rt trend: can't replay yet", true]], c.signal)}</select>
+    ${mid}
+    <select data-k="op" aria-label="Comparison">${opts([[">=", "at least"], ["<=", "at most"]], c.op)}</select>
+    <input data-k="value" type="number" step="1" value="${c.value}" aria-label="Value"> %
+    <button type="button" class="rm" data-rm="${k}" aria-label="Remove condition"${plan.conditions.length < 2 ? " disabled" : ""}>×</button></div>`;
+}
+function renderForm() {
+  $("name").value = plan.name;
+  $("conds").innerHTML = plan.conditions.map(condRow).join("");
+  document.querySelectorAll("[data-join]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.join === plan.join));
+  $("minw").value = plan.minWeeks; $("sd-gap").value = plan.standDown.gap; $("sd-weeks").value = plan.standDown.weeks;
+  $("line").value = plan.surgeLine; $("top").value = plan.surgeTop; $("geo").value = plan.geo;
+  document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === plan.surgeMode));
+  $("row-rel").hidden = plan.surgeMode !== "relative"; $("row-fix").hidden = plan.surgeMode !== "fixed";
+  $("add").disabled = plan.conditions.length >= 4;
+}
+$("conds").addEventListener("change", (e) => {
+  const row = e.target.closest(".cond"); if (!row) return;
+  const c = plan.conditions[+row.dataset.i]; const k = e.target.dataset.k; const v = e.target.value;
+  if (k === "signal") { Object.assign(c, { signal: v, value: v === "growth" ? 15 : v === "chance" ? 40 : 85 }); delete c.virus; delete c.threshold; delete c.window; }
+  else c[k] = k === "op" || k === "virus" ? v : +v;
+  plan = sanitise(plan); renderForm(); update();
+});
+$("conds").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-rm]"); if (!b) return;
+  plan.conditions.splice(+b.dataset.rm, 1); renderForm(); update();
+});
+$("add").addEventListener("click", () => { plan.conditions.push({ signal: "occupancy", op: ">=", value: 85 }); renderForm(); update(); });
+document.querySelectorAll("[data-join]").forEach((b) => b.addEventListener("click", () => { plan.join = b.dataset.join; renderForm(); update(); }));
+document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { plan.surgeMode = b.dataset.mode; renderForm(); update(); }));
+document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+  plan = sanitise({ ...plan, ...JSON.parse(JSON.stringify(PRESETS[b.dataset.preset])) }); renderForm(); update();
+}));
+$("name").addEventListener("input", () => { plan.name = $("name").value.slice(0, 60); savePlan(); });
+for (const [id, set] of [["minw", (v) => plan.minWeeks = +v], ["sd-gap", (v) => plan.standDown.gap = +v], ["sd-weeks", (v) => plan.standDown.weeks = +v],
+                         ["line", (v) => plan.surgeLine = +v], ["top", (v) => plan.surgeTop = +v], ["geo", (v) => plan.geo = v]]) {
+  $(id).addEventListener("change", (e) => { set(e.target.value); plan = sanitise(plan); renderForm(); update(); });
+}
+$("share").addEventListener("click", async () => {
+  savePlan();
+  try { await navigator.clipboard.writeText(location.href); $("share-note").textContent = "Link copied."; }
+  catch { $("share-note").textContent = "Copy the address bar to share."; }
+});
+
+// ---- results
+async function signals(geo) {
+  if (!cache[geo]) cache[geo] = fetch(`data/signals/${geo}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  return cache[geo];
+}
+
+async function update() {
+  savePlan();
+  $("all").querySelector("tbody").innerHTML = ""; $("all-note").textContent = "Loads every state's history (about 5 MB).";
+  let sig;
+  try { sig = await signals(plan.geo); } catch { $("res-sub").textContent = "Signal history not available yet."; return; }
+  const r = E.score(sig, plan);
+  const s = r.summary;
+  const lineText = r.line == null ? "–" : `${r.line.toFixed(1)}% of beds`;
+  $("res-sub").textContent = `${NAMES[plan.geo]}, ${fmt(r.from)} to ${fmt(sig.newest_data_week)} · surge line ${lineText}`
+    + (plan.surgeMode === "relative" ? ` (its busiest ${plan.surgeTop}% of weeks)` : "");
+  const tile = (big, lab) => `<div class="tile"><div class="big">${big}</div><div class="lab">${lab}</div></div>`;
+  $("tiles").innerHTML = tile(s.surges ? `${s.caught} of ${s.surges}` : "0", s.surges ? "surges caught" : "surges in this period")
+    + tile(s.falseAlarms, `false alarm${s.falseAlarms === 1 ? "" : "s"}`)
+    + tile(s.medianLead == null ? "–" : `${s.medianLead} wk`, "median warning")
+    + tile(`${s.weeksInEffect}`, `of ${s.weeksScored} weeks in effect`);
+  $("hint").textContent = (s.alreadyOn ? `${s.alreadyOn} of the surges caught were caught because the plan was already on from more than ${E.FRESH_WEEKS} weeks before; they don't count towards the warning time. ` : "")
+    + (s.weeksScored && s.weeksInEffect / s.weeksScored > 0.5
+      ? `This plan is on ${Math.round(100 * s.weeksInEffect / s.weeksScored)}% of the time, so it catches surges mostly by staying on. Try a higher level, more weeks in a row, or an earlier stand-down.` : "");
+  drawChart(sig, r);
+  $("surges").querySelector("tbody").innerHTML = r.surges.length ? r.surges.map((e) => {
+    const weeks = Math.round((Date.parse(e.end) - Date.parse(e.start)) / 6048e5) + 1;
+    const how = e.alreadyOn ? `Plan already on (since ${fmt(e.since)})`
+      : e.caught ? (e.lead === 0 ? "Caught, same week" : `Caught, ${e.lead} week${e.lead === 1 ? "" : "s"} ahead`)
+      : e.lateBy != null ? `Missed: started ${e.lateBy} week${e.lateBy === 1 ? "" : "s"} late` : "Missed";
+    return `<tr><td>${fmt(e.start)}</td><td>${weeks}</td><td>${e.peak.toFixed(1)}%</td><td>${how}</td></tr>`;
+  }).join("") : `<tr><td colspan="4">No week reached the surge line in this period.</td></tr>`;
+  $("fires").querySelector("tbody").innerHTML = r.firings.length ? r.firings.map((f) =>
+    `<tr><td>${fmt(f.date)}</td><td>${f.pending ? "Too recent to judge" : f.falseAlarm ? "False alarm: no surge within 4 weeks" : "Surge within 4 weeks (or already under way)"}</td></tr>`).join("")
+    : `<tr><td colspan="2">The plan never started.</td></tr>`;
+}
+
+function drawChart(sig, r) {
+  const svg = $("chart"); svg.innerHTML = "";
+  const W = 640, H = 250, M = { l: 40, r: 12, t: 12, b: 26 };
+  const from = Date.parse(r.from), to = Date.parse(sig.newest_data_week);
+  const pts = sig.actual.weeks.map((w, i) => [Date.parse(w), sig.actual.occupancy[i]]).filter(([t]) => t >= from && t <= to);
+  const vals = pts.map((p) => p[1]).filter((v) => v != null);
+  if (!vals.length) return;
+  const line = r.line; if (line == null) return;
+  let yMin = Math.floor(Math.min(...vals, line - plan.standDown.gap) / 5) * 5 - 5, yMax = Math.ceil(Math.max(...vals, line) / 5) * 5 + 2;
+  const X = (t) => M.l + (t - from) / Math.max(1, to - from) * (W - M.l - M.r);
+  const Y = (v) => H - M.b - (v - yMin) / (yMax - yMin) * (H - M.t - M.b);
+  const el = (tag, a, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  for (let v = Math.ceil(yMin / 5) * 5; v <= yMax; v += 5) {
+    el("line", { x1: M.l, x2: W - M.r, y1: Y(v), y2: Y(v), stroke: cssVar("--border") });
+    el("text", { x: M.l - 6, y: Y(v) + 4, "text-anchor": "end" }, v + "%");
+  }
+  // plan in effect: shaded spans
+  const d = sig.decision_dates, wk = 6048e5;
+  for (let i = 0; i < d.length; i++) {
+    if (!r.replay.active[i]) continue;
+    const t = Date.parse(d[i]); if (t < from || t > to) continue;
+    el("rect", { x: X(t - wk / 2), y: M.t, width: Math.max(1, X(t + wk / 2) - X(t - wk / 2)), height: H - M.t - M.b, fill: cssVar("--on") });
+  }
+  // season labels
+  for (let y = new Date(from).getUTCFullYear(); y <= new Date(to).getUTCFullYear(); y++) {
+    const t = Date.UTC(y, 9, 1); if (t < from || t > to) continue;
+    el("line", { x1: X(t), x2: X(t), y1: M.t, y2: H - M.b, stroke: cssVar("--border"), "stroke-dasharray": "2 3" });
+    el("text", { x: X(t) + 3, y: H - 8 }, `${y}–${String(y + 1).slice(2)}`);
+  }
+  el("line", { x1: M.l, x2: W - M.r, y1: Y(line), y2: Y(line), stroke: cssVar("--flag-red"), "stroke-width": 1.5, "stroke-dasharray": "6 4" });
+  // occupancy line, broken where data is missing
+  let seg = [];
+  const flush = () => { if (seg.length > 1) el("polyline", { points: seg.join(" "), fill: "none", stroke: cssVar("--line"), "stroke-width": 2, "stroke-linejoin": "round" }); seg = []; };
+  for (const [t, v] of pts) { if (v == null) flush(); else seg.push(`${X(t)},${Y(v)}`); }
+  flush();
+  // starts (triangles) and missed surges (crosses)
+  for (const f of r.firings) {
+    const x = X(Date.parse(f.date)), y = M.t + 2;
+    el("path", { d: `M${x - 6},${y} L${x + 6},${y} L${x},${y + 9} Z`, fill: f.falseAlarm ? cssVar("--surface-0") : cssVar("--accent"), stroke: cssVar("--accent"), "stroke-width": 1.5 });
+  }
+  for (const e of r.surges.filter((e) => !e.caught)) {
+    const x = X(Date.parse(e.start)), y = Y(Math.min(yMax - 1, e.peak)) - 10;
+    el("path", { d: `M${x - 5},${y - 5} L${x + 5},${y + 5} M${x + 5},${y - 5} L${x - 5},${y + 5}`, stroke: cssVar("--flag-red"), "stroke-width": 2.2 });
+  }
+  // hover
+  const cross = el("line", { y1: M.t, y2: H - M.b, stroke: cssVar("--text-secondary"), visibility: "hidden" });
+  const hit = el("rect", { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: "transparent" });
+  hit.addEventListener("mousemove", (ev) => {
+    const b = svg.getBoundingClientRect(); const mx = (ev.clientX - b.left) * W / b.width;
+    const p = pts.reduce((a, q) => Math.abs(X(q[0]) - mx) < Math.abs(X(a[0]) - mx) ? q : a);
+    const iso = new Date(p[0]).toISOString().slice(0, 10); const i = d.indexOf(iso);
+    cross.setAttribute("x1", X(p[0])); cross.setAttribute("x2", X(p[0])); cross.setAttribute("visibility", "visible");
+    const tip = $("tip"); tip.hidden = false;
+    tip.textContent = `Week ending ${fmt(iso)}: ${p[1] == null ? "no data" : p[1].toFixed(1) + "% of beds occupied"}${i >= 0 && r.replay.active[i] ? " · plan in effect" : ""}`;
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (ev.clientY + 14) + "px";
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); $("tip").hidden = true; });
+  const sw = (inner) => `<svg width="18" height="12" aria-hidden="true">${inner}</svg>`;
+  $("legend").innerHTML = `<span>${sw(`<line x1="0" x2="18" y1="6" y2="6" stroke="${cssVar("--line")}" stroke-width="2"/>`)}Beds occupied (what happened)</span>`
+    + `<span>${sw(`<line x1="0" x2="18" y1="6" y2="6" stroke="${cssVar("--flag-red")}" stroke-width="1.5" stroke-dasharray="4 3"/>`)}Surge line (${line.toFixed(1)}%)</span>`
+    + `<span>${sw(`<rect width="18" height="12" fill="${cssVar("--on")}"/>`)}Plan in effect</span>`
+    + `<span>${sw(`<path d="M3,1 L15,1 L9,10 Z" fill="${cssVar("--accent")}"/>`)}Plan started</span>`
+    + `<span>${sw(`<path d="M3,1 L15,1 L9,10 Z" fill="none" stroke="${cssVar("--accent")}" stroke-width="1.5"/>`)}False alarm</span>`
+    + `<span>${sw(`<path d="M4,1 L14,11 M14,1 L4,11" stroke="${cssVar("--flag-red")}" stroke-width="2.2"/>`)}Missed surge</span>`;
+}
+
+$("all-run").addEventListener("click", async () => {
+  $("all-run").disabled = true; $("all-note").textContent = "Scoring…";
+  const geos = Object.keys(NAMES).filter((g) => g !== "US");
+  const rows = [];
+  for (const g of geos) {
+    try { const s = E.score(await signals(g), plan).summary; rows.push([g, s]); } catch { /* state missing */ }
+  }
+  rows.sort((a, b) => (b[1].caught - b[1].missed - b[1].falseAlarms) - (a[1].caught - a[1].missed - a[1].falseAlarms) || NAMES[a[0]].localeCompare(NAMES[b[0]]));
+  $("all").querySelector("tbody").innerHTML = rows.map(([g, s]) => `<tr><td>${NAMES[g]}</td><td>${s.surges}</td><td>${s.caught}</td><td>${s.missed}</td><td>${s.falseAlarms}</td><td>${s.medianLead == null ? "–" : s.medianLead + " wk"}</td><td>${s.weeksInEffect}</td></tr>`).join("");
+  const tot = rows.reduce((a, [, s]) => ({ surges: a.surges + s.surges, caught: a.caught + s.caught, fa: a.fa + s.falseAlarms }), { surges: 0, caught: 0, fa: 0 });
+  $("all-note").textContent = `All states: caught ${tot.caught} of ${tot.surges} surges, with ${tot.fa} false alarms. Sorted by caught minus missed minus false alarms.`;
+  $("all-run").disabled = false;
+});
+
+$("geo").innerHTML = Object.entries(NAMES).sort((a, b) => (a[0] === "US" ? -1 : b[0] === "US" ? 1 : a[1].localeCompare(b[1]))).map(([g, n]) => `<option value="${g}">${n}</option>`).join("");
+plan = loadPlan(); renderForm(); update();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", update);
+</script>
+</body>
+</html>

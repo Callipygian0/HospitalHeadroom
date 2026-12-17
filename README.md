@@ -9,7 +9,7 @@ An open tool that turns CDC's official forecasts into beds-occupied projections,
 > **Experimental. Not official guidance. Not for clinical or operational use without local judgement.**
 
 - **Outlook** (live, flu only) — per state, the chance beds pass a user-chosen threshold within 1–3 weeks. COVID-19 and RSV are next.
-- **Trigger Designer** (planned) — write surge-plan rules on official CDC signals and backtest them on data *as it was known at the time*.
+- **Trigger Designer** (live, experimental) — write surge-plan rules on CDC signals and Headroom's outlook, and replay them over past seasons with the data a planner would have had then (later-corrected figures for now; first-reported vintages planned).
 - **Countdown** (planned) — live probability each plan fires in the next 1–3 weeks.
 
 Live at [hospitalheadroom.org](https://hospitalheadroom.org); see the [Methods](https://hospitalheadroom.org/methods.html) page.

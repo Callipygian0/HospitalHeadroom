@@ -20,6 +20,7 @@ from . import (
     ledger,
     publish,
     scorecard,
+    signals,
     snapshot,
     stage,
     store,
@@ -94,6 +95,8 @@ def _stage_validate_publish(con, folder: Path | None, today: date, new_rounds: i
     ledger.save(led)
     # Mark matured forecasts against what happened (the live track record).
     (config.MARTS / "track_record.json").write_text(json.dumps(scorecard.mark(con, led), separators=(",", ":")))
+    # Trigger Designer: each state's signals as known at the time, for replaying rules in the browser.
+    signals.build(con, config.MARTS / "signals", today)
     _write_latest(run_id, manifest, result, con)
     return 0
 
