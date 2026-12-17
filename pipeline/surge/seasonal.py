@@ -16,8 +16,10 @@ change in the share between the weeks holding the same positions:
     d_y = share(w_y) − share(t0_y)
 
 The expected shift is the mean of d_y over past seasons (state mean shrunk
-towards the national one), and the spread of d_y between years is added to
-the baseline's uncertainty, because holidays differ in size from year to year.
+towards the national one). The baseline's uncertainty is then re-estimated
+from what is left once the calendar is removed (`residual_sigmas`), so the
+holiday swings are no longer counted as noise. Only seasons from
+FIRST_SEASON on are used.
 
 The share used for the calendar is the *non-respiratory* share
 (occupied − flu − COVID-19 − RSV) / beds, so COVID-19 waves in early seasons
@@ -34,6 +36,10 @@ import duckdb
 
 from . import config, store
 
+# 2020-21 and 2021-22 are excluded: COVID-19 waves displaced ordinary care
+# (the non-respiratory share fell ~12 points in January 2022), which taught
+# the calendar a January collapse that never recurred. Backtest 2026-12-17.
+FIRST_SEASON = 2022
 SHRINK_YEARS = 2.0  # pseudo-years of national pattern blended into each state's
 MIN_YEARS = 2
 
@@ -124,7 +130,7 @@ def _changes(series: dict[date, float], t0: date, w: date, before: date | None =
     (default t0: no peeking at the season being forecast)."""
     before = before or t0
     out = []
-    for season in range(_season(before), 2019, -1):
+    for season in range(_season(before), FIRST_SEASON - 1, -1):
         if season == _season(t0):
             continue
         a, b = same_position(t0, season), same_position(w, season)
