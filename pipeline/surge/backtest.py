@@ -86,7 +86,7 @@ def _total_sigma_sql(t0: date) -> str:
     """
 
 
-def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES) -> dict:
+def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES, seasonal_calendar: bool = True) -> dict:
     """`con` holds `obs` (the store) and `fc` (forecasts). Returns the scored rows."""
     con.execute("CREATE OR REPLACE TEMP TABLE obs_all AS SELECT * FROM obs WHERE source = 'nhsn'")
     con.execute("ALTER TABLE obs RENAME TO obs_store")
@@ -110,7 +110,7 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES)
                 f"DATE '1900-01-01' AS issue_date, value, snapshot_id FROM obs_all WHERE target_week <= DATE '{t0}'"
             )
             sig = {r[0]: r[1:] for r in con.execute(_total_sigma_sql(t0)).fetchall()}
-            outlook = model.outlook(con, as_of=ref)
+            outlook = model.outlook(con, as_of=ref, seasonal_calendar=seasonal_calendar)
             for geo in states:
                 s = outlook.get(geo)
                 if not s or not s.weeks or s.occupancy_now is None or s.observed_week != t0:
