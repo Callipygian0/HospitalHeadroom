@@ -91,7 +91,7 @@ def _stage_validate_publish(con, folder: Path | None, today: date, new_rounds: i
     publish.build(con, meta={"snapshot_id": run_id, "gate_status": result["status"]})
     # Freeze what we just published, so it can be marked once the outcome is known.
     led = ledger.connect()
-    log.info("ledger: %s rows added", ledger.record(led, config.MARTS, run_id))
+    log.info("ledger: %s rows added", ledger.record(led, config.MARTS, run_id, store_con=con))
     ledger.save(led)
     # Mark matured forecasts against what happened (the live track record).
     (config.MARTS / "track_record.json").write_text(json.dumps(scorecard.mark(con, led), separators=(",", ":")))

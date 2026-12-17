@@ -9,6 +9,10 @@ data updates from counting more.
 A target week is marked only once it is MATURE_DAYS older than the newest week
 of hospital data, the same rule as the backtest, so late reports have arrived.
 
+Skill: each outlook's Brier score against the naive "nothing changes" forecast
+frozen beside it (ledger kind 'naive'), on the forecasts both made
+(`vs_naive.skill` = 1 - ours / naive; above 0 means we beat it).
+
 Writes marts/track_record.json. Nothing here changes the model.
 """
 
@@ -54,6 +58,7 @@ def mark(con: duckdb.DuckDBPyConnection, led: duckdb.DuckDBPyConnection) -> dict
     marked_through = newest - timedelta(days=MATURE_DAYS) if newest else None
     first = led.execute("SELECT min(target_week) FROM ledger").fetchone()[0]
     by_kind: dict[str, dict] = {}
+    keyed: dict[str, dict[tuple, tuple[float, int]]] = {}  # kind -> (ref, geo, week, threshold) -> (p, y)
     rows = _latest_per_round(led)
     groups: dict[tuple, list] = {}
     for r in rows:
@@ -74,6 +79,7 @@ def mark(con: duckdb.DuckDBPyConnection, led: duckdb.DuckDBPyConnection) -> dict
                 bands.append({"p10": p10, "p50": p50, "p90": p90, "y": y})
                 marks.append([geo, ref.isoformat(), tw.isoformat(), h, round(p10, 4), round(p50, 4), round(p90, 4), round(y, 4)])
                 weekly += [{"p": p, "y": int(y > t)} for t, p in zip(thr, exc, strict=True)]
+                keyed.setdefault(kind, {}).update({(ref, geo, tw, t): (p, int(y > t)) for t, p in zip(thr, exc, strict=True)})
             # "within N weeks": bounds from the weekly chances, marked only when every week is in
             for n in WINDOWS:
                 if not all(h in ok for h in range(n)):
@@ -93,6 +99,20 @@ def mark(con: duckdb.DuckDBPyConnection, led: duckdb.DuckDBPyConnection) -> dict
         if kind == "default":  # per-forecast rows for the page's charts; compact, default outlook only
             by_kind[kind]["marks_columns"] = MARK_COLUMNS
             by_kind[kind]["marks"] = marks
+    # Skill against the naive forecast frozen at the same time, on the forecasts both made.
+    naive = keyed.get("naive", {})
+    for kind, d in by_kind.items():
+        if kind == "naive":
+            continue
+        common = [k for k in keyed.get(kind, {}) if k in naive]
+        if not common:
+            d["vs_naive"] = None
+            continue
+        ours = [{"p": keyed[kind][k][0], "y": keyed[kind][k][1]} for k in common]
+        base = [{"p": naive[k][0], "y": naive[k][1]} for k in common]
+        b, b0 = backtest.brier(ours, "p"), backtest.brier(base, "p")
+        d["vs_naive"] = {"n": len(common), "brier": b, "brier_naive": b0,
+                         "skill": round(1 - b / b0, 3) if b0 else None}
     return {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "newest_data_week": newest.isoformat() if newest else None,
