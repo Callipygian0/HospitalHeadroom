@@ -144,12 +144,43 @@ EXPERIMENTAL_WARNING = (
 )
 
 
+RT_LABELS = {-2: "Declining", -1: "Likely declining", 0: "Not changing", 1: "Likely growing", 2: "Growing"}
+RT_MAX_AGE_DAYS = 21  # older than this, CDC has stopped estimating (e.g. off-season): show nothing
+
+
+def rt_latest(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> tuple[date | None, dict[str, dict]]:
+    """CDC's newest Rt nowcast per state and virus, as known at `as_of`."""
+    rows = con.execute(f"""
+        WITH k AS ({store.as_of_sql(as_of, source='cdc_rt')}),
+        latest AS (SELECT max(target_week) AS d FROM k)
+        SELECT geo, metric, value, (SELECT d FROM latest) FROM k WHERE target_week = (SELECT d FROM latest)
+    """).fetchall()
+    if not rows or rows[0][3] is None:
+        return None, {}
+    d = rows[0][3]
+    ref = as_of or datetime.now(UTC).date()
+    if (ref - d).days > RT_MAX_AGE_DAYS:
+        return d, {}
+    out: dict[str, dict] = {}
+    for geo, metric, value, _ in rows:
+        kind, virus = metric.removeprefix("rt_").rsplit("_", 1)
+        e = out.setdefault(geo, {}).setdefault(virus, {})
+        if kind == "category":
+            e["trend"] = RT_LABELS.get(int(value))
+        elif kind == "p_growing":
+            e["p_growing"] = _r(value, 3)
+        elif kind == "median":
+            e["rt"] = _r(value, 2)
+    return d, out
+
+
 def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None, experimental: bool = False) -> dict:
     """Flu-only outlook (M1). Per-week exceedance on a threshold grid, so the
     browser can apply any user threshold and the within-N-weeks bounds
     (max of per-week P .. min(1, sum)) without re-running the model."""
     states = {}
     ref = None
+    rt_date, rt = rt_latest(con, as_of)
     for geo, s in model.outlook(con, as_of, experimental=experimental).items():
         ref = ref or s.reference_date
         entry = {
@@ -164,6 +195,8 @@ def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None, exper
             and s.reporting_share_matured < config.MIN_REPORTING_SHARE,
             "flags": s.flags,
         }
+        if geo in rt:
+            entry["cdc_rt"] = rt[geo]
         if s.weeks:
             entry |= {
                 "weeks": [w.isoformat() for w in s.weeks],
@@ -190,6 +223,7 @@ def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None, exper
         "calibrated": False,
         "forecast_source": "CDC FluSight ensemble",
         "forecast_reference_date": ref.isoformat() if ref else None,
+        "cdc_rt_date": rt_date.isoformat() if rt_date and rt else None,
         "thresholds": THRESHOLD_GRID,
         "probability_floor_ceiling": [model.P_FLOOR, model.P_CEIL],
         "disclaimer": DISCLAIMER,

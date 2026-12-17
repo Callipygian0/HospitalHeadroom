@@ -96,6 +96,7 @@
   .stat dt { color: var(--text-secondary); }
   .stat dd { margin: 0; font-variant-numeric: tabular-nums; }
   .headline { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .rt { white-space: nowrap; }
   .headline .qual { font-size: 1.1rem; font-weight: 400; font-style: italic; color: var(--text-secondary); margin-right: .15rem; }
   .headline-label { color: var(--text-secondary); font-size: .88rem; }
   .range-note { font-size: .82rem; color: var(--text-secondary); }
@@ -219,6 +220,17 @@ const fmtDate = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US"
 function atLeast(lo, hi, floor, ceil) {
   const a = probText(lo, floor, ceil);
   return a === probText(hi, floor, ceil) || lo <= floor || lo >= ceil ? a : `at least ${a}`;
+}
+
+// CDC's own epidemic-trend categories (Rt from ED visits); shown as CDC states them.
+const RT_ARROW = { "Declining": "↓", "Likely declining": "↘", "Not changing": "→", "Likely growing": "↗", "Growing": "↑" };
+function rtRow(rt, when) {
+  if (!rt) return "";
+  const parts = [["flu", "Flu"], ["covid", "COVID-19"], ["rsv", "RSV"]].filter(([k]) => rt[k] && rt[k].trend)
+    .map(([k, name]) => `<span class="rt"><span aria-hidden="true">${RT_ARROW[rt[k].trend] || ""}</span> ${name}: ${rt[k].trend.toLowerCase()}</span>`);
+  if (!parts.length) return "";
+  return `<dt>Infection trend (<a href="https://www.cdc.gov/cfa-modeling-and-forecasting/rt-estimates/" target="_blank" rel="noopener">CDC Rt</a>)</dt>
+    <dd>${parts.join("<br>")}${when ? `<br><span class="sub">CDC estimate for ${fmtDate(when)}, from emergency department visits</span>` : ""}</dd>`;
 }
 
 function probText(p, floor, ceil) {
@@ -349,6 +361,7 @@ function renderPanel() {
   $("p-stats").innerHTML = s ? `
     <dt>Occupied now (CDC${d.experimental ? " preliminary" : ""})</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
+    ${rtRow(s.cdc_rt, d.cdc_rt_date)}
     <dt>Flu share of beds</dt><dd>${pct(s.flu_share_now, 1)}</dd>
     <dt>Estimated flu stay</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
     <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>` : "";
