@@ -13,7 +13,17 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from . import backtest, config, forecasts, publish, snapshot, stage, store, validate
+from . import (
+    backtest,
+    config,
+    forecasts,
+    ledger,
+    publish,
+    snapshot,
+    stage,
+    store,
+    validate,
+)
 
 log = logging.getLogger("surge")
 
@@ -77,6 +87,10 @@ def _stage_validate_publish(con, folder: Path | None, today: date, new_rounds: i
     store.save(con)
     forecasts.save(con)
     publish.build(con, meta={"snapshot_id": run_id, "gate_status": result["status"]})
+    # Freeze what we just published, so it can be marked once the outcome is known.
+    led = ledger.connect()
+    log.info("ledger: %s rows added", ledger.record(led, config.MARTS, run_id))
+    ledger.save(led)
     _write_latest(run_id, manifest, result, con)
     return 0
 
