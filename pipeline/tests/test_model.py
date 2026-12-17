@@ -225,3 +225,34 @@ def test_bias_factors_learn_only_from_matured_past_rounds():
     assert f[0] == pytest.approx(1.2)
     # too few matured rounds known by an earlier date: no correction
     assert model.bias_factors(con, t_last - timedelta(days=7 * 12), "flusight") == {}
+
+
+def test_dynamic_stay_fit_and_projection():
+    # exact data from C_t = 0.3*A_t + 0.6*C_{t-1}
+    a_seq = [100, 120, 150, 140, 130, 160, 180, 170, 150, 140, 120, 110]
+    c = [200.0]
+    for a in a_seq:
+        c.append(0.3 * a + 0.6 * c[-1])
+    alpha, rho, total = model._fit_dynamics([(a, c[i], c[i + 1]) for i, a in enumerate(a_seq)])
+    assert (alpha, rho) == pytest.approx((0.3, 0.6))
+    assert total == sum(a_seq)
+    assert model._fit_dynamics([(1, 1, 1)] * 5) is None  # too few weeks
+    t0 = date(2026, 12, 5)
+    d = model.Dynamics(alpha=0.3, rho=0.6, adm_now=100.0, census_now=200.0)
+    w = [t0 + timedelta(days=7 * k) for k in (2, 3)]
+    path = model.project_census(d, t0, w, {w[0]: 140.0, w[1]: 160.0})
+    gap = 0.3 * 120 + 0.6 * 200  # week t0+7 filled halfway between 100 and 140
+    assert path == pytest.approx([0.3 * 140 + 0.6 * gap, 0.3 * 160 + 0.6 * (0.3 * 140 + 0.6 * gap)])
+    assert model.project_census(d, t0, w, {w[1]: 160.0}) is None  # first forecast week missing
+
+
+def test_dynamic_outlook_starts_from_todays_census():
+    con = store.connect(empty=True)
+    forecasts.load_into(con, path=__import__("pathlib").Path("/nonexistent"))
+    _synthetic(con, weeks=30)  # flat: 50 flu inpatients, 70 admissions a week
+    s = model.outlook(con, stay_model="dynamic")["ZZ"]
+    lit = model.outlook(con)["ZZ"]
+    # flat history and flat forecast median: both models agree on the median
+    assert s.band(0.5)[0] == pytest.approx(lit.band(0.5)[0], abs=2e-3)
+    with pytest.raises(ValueError):
+        model.outlook(con, stay_model="nope")
