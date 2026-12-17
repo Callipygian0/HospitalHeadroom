@@ -1,4 +1,5 @@
-# Poll sources, and when NHSN has changed: snapshot -> stage -> validate -> publish.
+# Poll sources. When NHSN changes (snapshot -> stage) or a new forecast round
+# appears (Wednesdays), validate and republish.
 # Raw snapshots + the observation store are kept as GitHub Release assets
 # (tag data-<snapshot_id>); data/LATEST.json is committed as an audit trail,
 # which also stops GitHub disabling this schedule after 60 days of inactivity.
@@ -41,7 +42,7 @@ jobs:
         run: |
           tag=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           if [ -n "$tag" ]; then
-            gh release download "$tag" --pattern observations.parquet --dir data/staged
+            gh release download "$tag" --pattern observations.parquet --pattern forecasts.parquet --dir data/staged
           else
             echo "No previous release: starting a fresh store."
           fi
@@ -56,12 +57,13 @@ jobs:
       - name: Release snapshot
         if: steps.pipe.outputs.changed == 'true'
         run: |
+          shopt -s nullglob
           id=${{ steps.pipe.outputs.snapshot_id }}
-          files=(data/raw/$id/*)
+          files=(data/raw/$id/*)   # empty on forecast-only runs
           if [ "${{ steps.pipe.outputs.exit }}" = "0" ]; then
-            gh release create "data-$id" "${files[@]}" data/staged/observations.parquet \
+            gh release create "data-$id" "${files[@]}" data/staged/observations.parquet data/staged/forecasts.parquet \
               --title "Data snapshot $id" --notes "Gates: ${{ steps.pipe.outputs.gate_status }}" --latest
-          else
+          elif [ ${#files[@]} -gt 0 ]; then
             # Keep the raw bytes as evidence, but never as the store's restore point.
             gh release create "data-$id" "${files[@]}" --prerelease \
               --title "Quarantined snapshot $id" --notes "Quality gate failed; not published."

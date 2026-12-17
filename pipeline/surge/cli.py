@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from . import config, publish, snapshot, stage, store, validate
+from . import config, forecasts, publish, snapshot, stage, store, validate
 
 log = logging.getLogger("surge")
 
@@ -34,46 +34,67 @@ def cmd_check(args) -> int:
 
 
 def cmd_run(args) -> int:
+    today = datetime.now(UTC).date()
     folder = snapshot.take(force=args.force)
-    if folder is None:
+    con = store.connect()
+    forecasts.load_into(con)
+    new_rounds = forecasts.update(con, today)
+    if folder is None and new_rounds == 0:
         _gh_output(changed="false")
         return 0
-    return _stage_validate_publish(folder, today=datetime.now(UTC).date())
+    return _stage_validate_publish(con, folder, today, new_rounds)
 
 
 def cmd_stage(args) -> int:
-    return _stage_validate_publish(Path(args.folder), today=args.today or datetime.now(UTC).date())
-
-
-def _stage_validate_publish(folder: Path, today: date) -> int:
-    manifest = json.loads((folder / "manifest.json").read_text())
     con = store.connect()
-    added = sum(stage.apply_snapshot(con, folder).values())
+    forecasts.load_into(con)
+    return _stage_validate_publish(con, Path(args.folder), args.today or datetime.now(UTC).date(), 0)
+
+
+def _stage_validate_publish(con, folder: Path | None, today: date, new_rounds: int) -> int:
+    """Stage a new NHSN snapshot (if any), gate, then publish. Forecast-only
+    updates re-run the gates on the existing store and republish."""
+    if folder is not None:
+        manifest = json.loads((folder / "manifest.json").read_text())
+        added = stage.apply_snapshot(con, folder).get("nhsn", 0)
+    else:
+        manifest = None
+        added = 0
+    run_id = manifest["snapshot_id"] if manifest else snapshot.new_snapshot_id()
     result = validate.summarise(validate.run(con, added, today))
     for g in result["gates"]:
-        log.info("gate %-20s %-4s %s", g["name"], g["status"], g["detail"])
+        log.info("gate %-22s %-4s %s", g["name"], g["status"], g["detail"])
+    log.info("new forecast rounds: %d", new_rounds)
 
-    _gh_output(changed="true", snapshot_id=manifest["snapshot_id"], gate_status=result["status"])
+    _gh_output(changed="true", snapshot_id=run_id, gate_status=result["status"])
     if result["status"] == "fail":
         # Raw snapshot is kept (it is evidence); the store and site are not updated.
-        (folder / "gates.json").write_text(json.dumps(result, indent=2) + "\n")
+        if folder is not None:
+            (folder / "gates.json").write_text(json.dumps(result, indent=2) + "\n")
         log.error("quality gate failed; store and site left unchanged")
         return 2
 
     store.save(con)
-    publish.build(con, meta={"snapshot_id": manifest["snapshot_id"], "gate_status": result["status"]})
-    _write_latest(manifest, result)
+    forecasts.save(con)
+    publish.build(con, meta={"snapshot_id": run_id, "gate_status": result["status"]})
+    _write_latest(run_id, manifest, result, con)
     return 0
 
 
-def _write_latest(manifest: dict, gates: dict) -> None:
-    latest = {
-        "snapshot_id": manifest["snapshot_id"],
-        "published_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "sources": {
+def _write_latest(run_id: str, manifest: dict | None, gates: dict, con) -> None:
+    prev = snapshot.read_latest()
+    sources = prev.get("sources", {})
+    if manifest:
+        sources = {
             name: {k: e.get(k) for k in ("sha256", "bytes", "source_updated_at", "fetched_at", "error")}
             for name, e in manifest["files"].items()
-        },
+        }
+    latest_round = con.execute("SELECT max(reference_date) FROM fc").fetchone()[0]
+    latest = {
+        "snapshot_id": run_id,
+        "published_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "sources": sources,
+        "forecast_rounds": {"flusight": latest_round.isoformat() if latest_round else None},
         "gates": gates,
     }
     config.LATEST.write_text(json.dumps(latest, indent=2) + "\n")

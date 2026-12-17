@@ -49,6 +49,14 @@ NHSN_METRICS: tuple[Metric, ...] = (
         "Share of hospitals reporting inpatient beds (0-1)",
         scale="auto_fraction",
     ),
+    # CDC's own published occupancy %, staged only to cross-check our computed
+    # ratio every week (validate.py); never used in models.
+    Metric(
+        "cdc_published_inpatient_occupancy",
+        "pctinptbedsocc",
+        "CDC-published share of inpatient beds occupied (0-1), cross-check only",
+        scale="auto_fraction",
+    ),
 )
 
 NHSN_GEO_COLUMN = "jurisdiction"

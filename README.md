@@ -1,12 +1,16 @@
-# Surge Countdown
+# Headroom
 
-An open tool that turns US hospital-pressure forecasts into pre-agreed, testable decisions.
+*Will US hospitals run out of room, and will your plan kick in in time?*
+
+An open tool that turns CDC's official forecasts into beds-occupied projections, threshold probabilities and testable trigger decisions. Working repo name: `surge-countdown`.
 
 > **Experimental. Not official guidance. Not for clinical or operational use without local judgement.**
 
-- **Pressure Outlook** — state map of respiratory bed pressure (COVID-19, flu, RSV) with a 3-week occupancy projection.
-- **Trigger Designer** — write surge-plan rules and backtest them on data *as it was known at the time*.
+- **Outlook** — per state, the chance beds pass a user-chosen threshold within 1–3 weeks (flu first; COVID-19 and RSV next).
+- **Trigger Designer** — write surge-plan rules on official CDC signals and backtest them on data *as it was known at the time*.
 - **Countdown** — live probability each plan fires in the next 1–3 weeks.
+
+Headroom makes no admissions forecasts of its own: it builds on CDC's official FluSight, CovidHub and RSV ensembles.
 
 Built only from free, public US data. No accounts, no server, no money.
 
@@ -16,7 +20,7 @@ Built only from free, public US data. No accounts, no server, no money.
 pipeline/   Python pipeline: fetch → snapshot → stage → validate → model → publish
 site/       Static front end (GitHub Pages)
 data/       LATEST.json manifest only; raw snapshots live in GitHub Releases
-docs/       Methods page and architecture decision records (docs/adr/)
+docs/       Methods, decision log, ADRs (docs/adr/), data findings (docs/findings/)
 ```
 
 ## Running the pipeline

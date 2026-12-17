@@ -17,7 +17,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import config, store
+from . import config, model, store
 
 DISCLAIMER = "Experimental. Not official guidance. Not for clinical or operational use without local judgement."
 
@@ -124,6 +124,51 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
         "states": current,
     }
     (tmp / "current.json").write_text(json.dumps(doc, indent=1))
+    if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'fc'").fetchone()[0]:
+        (tmp / "outlook.json").write_text(json.dumps(outlook_doc(con, as_of), separators=(",", ":")))
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
     return out
+
+
+THRESHOLD_GRID = [round(0.60 + 0.01 * i, 2) for i in range(41)]  # 60%..100%
+
+
+def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict:
+    """Flu-only outlook (M1). Per-week exceedance on a threshold grid, so the
+    browser can apply any user threshold and the within-N-weeks bounds
+    (max of per-week P .. min(1, sum)) without re-running the model."""
+    states = {}
+    ref = None
+    for geo, s in model.outlook(con, as_of).items():
+        ref = ref or s.reference_date
+        entry = {
+            "observed_week": s.observed_week.isoformat(),
+            "occupancy_now": _r(s.occupancy_now),
+            "flu_share_now": _r(s.flu_share_now),
+            "los_days": _r(s.los_weeks * 7, 2),
+            "capacity_beds": _r(s.capacity_beds, 0),
+            "reporting_share": _r(s.reporting_share, 3),
+            "flags": s.flags,
+        }
+        if s.weeks:
+            entry |= {
+                "weeks": [w.isoformat() for w in s.weeks],
+                "p10": [_r(x) for x in s.band(0.1)],
+                "p50": [_r(x) for x in s.band(0.5)],
+                "p90": [_r(x) for x in s.band(0.9)],
+                "exceed": [[_r(p, 3) for p in s.p_exceed(t)] for t in THRESHOLD_GRID],  # [threshold][week]
+            }
+        states[geo] = entry
+    return {
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "as_of": as_of.isoformat() if as_of else None,
+        "model": "flu-only M1",
+        "calibrated": False,
+        "forecast_source": "CDC FluSight ensemble",
+        "forecast_reference_date": ref.isoformat() if ref else None,
+        "thresholds": THRESHOLD_GRID,
+        "probability_floor_ceiling": [model.P_FLOOR, model.P_CEIL],
+        "disclaimer": DISCLAIMER,
+        "states": states,
+    }

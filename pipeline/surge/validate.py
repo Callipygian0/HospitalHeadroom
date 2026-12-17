@@ -60,7 +60,21 @@ def run(con: duckdb.DuckDBPyConnection, rows_added: int, today: date) -> list[Ga
         status = "pass"  # first ever load: everything is new
     gates.append(Gate("revision_volume", status, f"{rows_added} rows changed ({share:.1%} of known)"))
 
-    # 5. National week-on-week jump in occupied beds.
+    # 5. Our computed occupancy must match CDC's own published figure.
+    diffs = con.execute(
+        """
+        SELECT o.geo, round(o.value / b.value - c.value, 4) AS diff
+        FROM known o JOIN known b USING (geo, target_week) JOIN known c USING (geo, target_week)
+        WHERE o.metric = 'inpatient_beds_occupied' AND b.metric = 'inpatient_beds'
+          AND c.metric = 'cdc_published_inpatient_occupancy' AND o.target_week = ? AND b.value > 0
+          AND abs(o.value / b.value - c.value) > 0.005
+        """,
+        [latest_week],
+    ).fetchall()
+    status = "pass" if not diffs else ("warn" if len(diffs) <= 3 else "fail")
+    gates.append(Gate("matches_cdc_published", status, f"states differing by >0.5pt: {diffs or 'none'}"))
+
+    # 6. National week-on-week jump in occupied beds.
     nat = con.execute(
         """
         SELECT value FROM known WHERE geo = 'US' AND metric = 'inpatient_beds_occupied'

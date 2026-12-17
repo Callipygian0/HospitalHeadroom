@@ -84,3 +84,5 @@ source | metric | geo | target_week | issue_date | value | (quantile) | snapshot
 - **Gate failure** keeps the raw snapshot as a *pre-release* ("quarantined"): kept as evidence, never used as the restore point for the store.
 - **Polls twice daily**; a no-change run costs one metadata request per source.
 - Forecast hubs and Delphi are not snapshotted weekly: both are already versioned archives.
+- **Forecast hubs moved into Phase 1** (plan v0.2/v0.3). Rounds are fetched from the hub repo by reference date and stored in `forecasts.parquet`, versioned by reference date. Raw files are kept and hashed; the hub's git history is the backup archive. A model dropdown (v0.3) means keying forecasts by (hub, model), which `Hub` already does.
+- **Runs trigger on either source:** a new NHSN snapshot, or a new forecast round (usually Wednesday).

@@ -14,7 +14,7 @@ from .metrics import NHSN_GEO_COLUMN, NHSN_METRICS, NHSN_REQUIRED_COLUMNS, NHSN_
 
 log = logging.getLogger(__name__)
 
-STAGED_SOURCES = ("nhsn",)  # nhsn_prelim and census are snapshotted, staged later
+STAGED_SOURCES = ("nhsn", "nhsn_prelim")  # census is snapshotted, staged later
 
 
 class SchemaError(RuntimeError):
