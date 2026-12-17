@@ -187,6 +187,8 @@ def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None, exper
             "observed_week": s.observed_week.isoformat(),
             "occupancy_now": _r(s.occupancy_now),
             "flu_share_now": _r(s.flu_share_now),
+            # observed, not forecast: what's filling the beds this week (flu, covid, rsv)
+            "virus_shares_now": {v: _r(x) for v, x in s.virus_share_now.items()},
             "los_days": _r(s.los_weeks * 7, 2),
             "capacity_beds": _r(s.capacity_beds, 0),
             "reporting_share": _r(s.reporting_share, 3),

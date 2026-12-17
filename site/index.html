@@ -226,6 +226,20 @@ function atLeast(lo, hi, floor, ceil) {
 
 // CDC's own epidemic-trend categories (Rt from ED visits); shown as CDC states them.
 const RT_ARROW = { "Declining": "↓", "Likely declining": "↘", "Not changing": "→", "Likely growing": "↗", "Growing": "↑" };
+// What's filling the beds: observed shares this week, not a forecast (decision log, 2026-12-17)
+function fillRow(s) {
+  const v = s.virus_shares_now || {};
+  if (v.flu == null && s.flu_share_now == null) return "";
+  const flu = v.flu != null ? v.flu : s.flu_share_now;
+  const parts = [["Flu", flu], ["COVID-19", v.covid], ["RSV", v.rsv]].filter(([, x]) => x != null);
+  const resp = parts.reduce((a, [, x]) => a + x, 0);
+  const other = s.occupancy_now != null ? s.occupancy_now - resp : null;
+  const small = (x) => x === 0 ? "none reported" : x < 0.0005 ? "under 0.1%" : pct(x, 1);
+  const rows = parts.map(([n, x]) => `${n}: ${small(x)}`);
+  if (other != null) rows.push(`Everything else: ${pct(other, 1)}`);
+  return `<dt>What's filling the beds</dt><dd>${rows.join("<br>")}<br><span class="sub">Share of staffed beds, week ending ${fmtDate(s.observed_week)}. Only flu is forecast so far.</span></dd>`;
+}
+
 function rtRow(rt, when) {
   if (!rt) return "";
   const parts = [["flu", "Flu"], ["covid", "COVID-19"], ["rsv", "RSV"]].filter(([k]) => rt[k] && rt[k].trend)
@@ -364,7 +378,7 @@ function renderPanel() {
     <dt>Occupied now (CDC${d.experimental ? " preliminary" : ""})</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
     ${rtRow(s.cdc_rt, d.cdc_rt_date)}
-    <dt>Flu share of beds</dt><dd>${pct(s.flu_share_now, 1)}</dd>
+    ${fillRow(s)}
     <dt>Estimated flu stay</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
     <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>` : "";
   const t = d.thresholds.findIndex((x) => Math.abs(x - state.thr) < 1e-9);
