@@ -146,3 +146,19 @@ def test_los_by_virus_matches_flu_and_handles_each_virus():
     assert los["flu"]["ZZ"] == pytest.approx(model.outlook(con)["ZZ"].los_weeks)
     assert los["covid"]["ZZ"] * 7 == pytest.approx(7.0)  # 60 / 60 weeks
     assert los["rsv"]["ZZ"] * 7 == pytest.approx(4.0)  # national 400 / 700
+
+
+def test_m2_baseline_takes_covid_and_rsv_out():
+    con = store.connect(empty=True)
+    forecasts.load_into(con, path=__import__("pathlib").Path("/nonexistent"))
+    t0 = _synthetic(con)
+    con.executemany(
+        "INSERT INTO obs VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [("nhsn", m, "ZZ", t0, t0 + timedelta(days=6), v, "s") for m, v in (("covid_inpatients", 30.0), ("rsv_inpatients", 10.0))],
+    )
+    m1 = model.outlook(con)["ZZ"]
+    m2 = model.outlook(con, viruses=model.VIRUSES)["ZZ"]
+    assert m1.non_flu_share - m2.non_flu_share == pytest.approx(0.04)  # (30 + 10) / 1000
+    assert m2.virus_share_now == pytest.approx({"flu": 0.05, "covid": 0.03, "rsv": 0.01})
+    with pytest.raises(ValueError):
+        model.outlook(con, viruses=("covid",))

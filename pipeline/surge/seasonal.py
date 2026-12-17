@@ -168,11 +168,13 @@ def shift(series: dict[date, float], national: dict[date, float], t0: date, w: d
 
 
 def residual_sigmas(cal: Series, geo: str, t0: date, ks=(1, 2, 3), lookback_weeks: int = 104,
-                    end_lag_days: int = 14) -> list[float] | None:
-    """Per-k sd of the non-flu share's k-week change AFTER removing the
+                    end_lag_days: int = 14, baseline: str = "nonflu") -> list[float] | None:
+    """Per-k sd of the baseline share's k-week change AFTER removing the
     calendar shift: the wobble left once holidays are accounted for.
-    Calendar shifts for past start weeks use other seasons' data up to t0."""
-    nf = cal.nonflu.get(geo, {})
+    baseline is "nonflu" (M1: everything but flu) or "nonresp" (M2: everything
+    but flu, COVID-19 and RSV). Calendar shifts for past start weeks use other
+    seasons' data up to t0."""
+    nf = getattr(cal, baseline).get(geo, {})
     nr, nat = cal.calendar(geo), cal.calendar("US")
     if not nf:
         return None

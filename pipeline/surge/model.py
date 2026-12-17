@@ -102,6 +102,8 @@ def shrunk_los(adm: float, los_raw: float | None, los_nat: float) -> float:
 
 
 VIRUSES = ("flu", "covid", "rsv")
+# viruses taken out of the baseline -> seasonal.Series attribute holding that baseline
+BASELINES = {("flu",): "nonflu", VIRUSES: "nonresp"}
 
 
 def los_by_virus(
@@ -154,6 +156,8 @@ class StateOutlook:
     observed_week: date
     occupancy_now: float | None
     flu_share_now: float | None
+    # the baseline: share of beds occupied by everything except the modelled
+    # viruses (M1: all but flu; M2: all but flu, COVID-19 and RSV)
     non_flu_share: float | None
     capacity_beds: float | None
     los_weeks: float
@@ -168,6 +172,7 @@ class StateOutlook:
     sigmas: list[float] = field(default_factory=list)  # [week], non-flu baseline uncertainty
     seasonal_shift: list[float] = field(default_factory=list)  # [week], expected holiday move in non-flu share
     seasonal_spread: list[float] = field(default_factory=list)  # [week], between-year sd of that move
+    virus_share_now: dict[str, float] = field(default_factory=dict)
     flags: list[str] = field(default_factory=list)
 
     def p_exceed(self, threshold: float) -> list[float]:
@@ -213,6 +218,8 @@ def _inputs_sql(as_of: date | None, source: str = "nhsn") -> str:
             max(value) FILTER (metric = 'inpatient_beds_occupied')        AS occ,
             max(value) FILTER (metric = 'flu_inpatients')                 AS flu_pts,
             max(value) FILTER (metric = 'flu_admissions')                 AS flu_adm,
+            max(value) FILTER (metric = 'covid_inpatients')               AS covid_pts,
+            max(value) FILTER (metric = 'rsv_inpatients')                 AS rsv_pts,
             max(value) FILTER (metric = 'share_hospitals_reporting_beds') AS reporting
         FROM known GROUP BY ALL
     ),
@@ -224,7 +231,8 @@ def _inputs_sql(as_of: date | None, source: str = "nhsn") -> str:
         GROUP BY w.geo
     )
     SELECT t0.geo, t0.t0, now.beds, now.occ, now.flu_pts, now.reporting,
-           cap.beds AS cap_beds, los.pts, los.adm, cap.reporting AS cap_reporting
+           cap.beds AS cap_beds, los.pts, los.adm, cap.reporting AS cap_reporting,
+           now.covid_pts, now.rsv_pts
     FROM t0
     JOIN w now ON now.geo = t0.geo AND now.target_week = t0.t0
     LEFT JOIN w cap ON cap.geo = t0.geo AND cap.target_week = t0.t0 - INTERVAL {CAPACITY_LAG_WEEKS * 7} DAY
@@ -233,14 +241,15 @@ def _inputs_sql(as_of: date | None, source: str = "nhsn") -> str:
     """
 
 
-def _sigma_sql(as_of: date | None) -> str:
-    """Per-state sd of k-week changes in the non-flu share, k = 1..3."""
+def _sigma_sql(as_of: date | None, viruses: tuple[str, ...] = ("flu",)) -> str:
+    """Per-state sd of k-week changes in the baseline share (beds occupied by
+    everything except `viruses`), k = 1..3."""
+    minus = " ".join(f"- coalesce(max(value) FILTER (metric = '{v}_inpatients'), 0)" for v in viruses)
     return f"""
     WITH known AS ({store.as_of_sql(as_of, source='nhsn')}),
     w AS (
         SELECT geo, target_week AS wk,
-            (max(value) FILTER (metric = 'inpatient_beds_occupied')
-             - coalesce(max(value) FILTER (metric = 'flu_inpatients'), 0))
+            (max(value) FILTER (metric = 'inpatient_beds_occupied') {minus})
             / nullif(max(value) FILTER (metric = 'inpatient_beds'), 0) AS nf
         FROM known GROUP BY ALL
     ),
@@ -275,6 +284,7 @@ def outlook(
     source: str = "flusight",
     experimental: bool = False,
     seasonal_calendar: bool = True,
+    viruses: tuple[str, ...] = ("flu",),
 ) -> dict[str, StateOutlook]:
     """Build the flu outlook for every state. `con` must hold tables obs and fc.
 
@@ -285,11 +295,19 @@ def outlook(
 
     seasonal_calendar=True shifts the non-flu share by its usual holiday
     movement between the data week and each target week (seasonal.py), and
-    widens its uncertainty by how much that movement varies between years."""
+    widens its uncertainty by how much that movement varies between years.
+
+    viruses sets which viruses are taken OUT of the baseline share: ("flu",)
+    is M1; ("flu", "covid", "rsv") is M2's non-respiratory baseline (step 3).
+    The projection still adds only flu's forecast: combining the three viruses
+    is M2 step 4, so the all-virus baseline is not yet a usable outlook."""
+    if viruses not in BASELINES:
+        raise ValueError(f"viruses must be one of {list(BASELINES)}")
+    baseline = BASELINES[viruses]
     rows = con.execute(_inputs_sql(as_of, "nhsn_prelim" if experimental else "nhsn")).fetchall()
     nat = next((r for r in rows if r[0] == "US"), None)
     los_nat = (nat[7] / nat[8]) if nat and nat[8] else 0.7  # ~5 days if even national is missing
-    sig = {r[0]: [x or 0.0 for x in r[1:]] for r in con.execute(_sigma_sql(as_of)).fetchall()}
+    sig = {r[0]: [x or 0.0 for x in r[1:]] for r in con.execute(_sigma_sql(as_of, viruses)).fetchall()}
     sig_nat = sig.get("US", [0.02, 0.025, 0.025])
     cal = seasonal.load_series(con, as_of) if seasonal_calendar else None
 
@@ -303,7 +321,8 @@ def outlook(
         fc.setdefault(geo, {}).setdefault(wk, []).append((q, v))
 
     out: dict[str, StateOutlook] = {}
-    for geo, t0, beds, occ, flu_pts, reporting, cap_beds, pts, adm, cap_reporting in rows:
+    for geo, t0, beds, occ, flu_pts, reporting, cap_beds, pts, adm, cap_reporting, covid_pts, rsv_pts in rows:
+        census = {"flu": flu_pts, "covid": covid_pts, "rsv": rsv_pts}
         los_raw = (pts / adm) if adm else None
         if experimental:
             cap_beds = scaled_capacity(beds, reporting, cap_reporting)
@@ -312,7 +331,8 @@ def outlook(
             observed_week=t0,
             occupancy_now=occ / beds if beds else None,
             flu_share_now=(flu_pts / beds) if (beds and flu_pts is not None) else None,
-            non_flu_share=((occ - (flu_pts or 0)) / beds) if beds else None,
+            non_flu_share=((occ - sum(census[v] or 0 for v in viruses)) / beds) if beds else None,
+            virus_share_now={v: (census[v] / beds) for v in VIRUSES if beds and census[v] is not None},
             capacity_beds=cap_beds or beds,
             los_weeks=shrunk_los(adm or 0, los_raw, los_nat),
             reporting_share=reporting,
@@ -329,7 +349,7 @@ def outlook(
             so.reference_date = ref_date
             state_sig = sig.get(geo)
             if cal is not None:  # wobble left after removing the holiday calendar
-                state_sig = seasonal.residual_sigmas(cal, geo, t0) or state_sig
+                state_sig = seasonal.residual_sigmas(cal, geo, t0, baseline=baseline) or state_sig
             if state_sig is None or not all(state_sig):
                 so.flags.append("baseline_variability_from_national")
                 state_sig = sig_nat
