@@ -9,57 +9,68 @@
 <style>
   :root {
     color-scheme: light;
-    --surface-0: #f6f7f9;
-    --surface-1: #ffffff;
-    --border: #e3e6ea;
-    --text-primary: #191919;
-    --text-secondary: #5f6670;
-    --accent: #1757ac;
-    --nodata: #e4e7eb;
-    --band: rgba(37, 125, 224, 0.18);
-    --line: #191919;
-    --proj: #1757ac;
-    --threshold: #b3261e;
-    --warn-bg: #fdf3e3;
-    --warn-border: #e0a030;
-    --p0: #84b9f3; --p1: #519ced; --p2: #257de0; --p3: #1757ac; --p4: #0e3d7e;
+    --surface-0: #faf7f2;
+    --surface-1: #faf7f2;
+    --border: #d9d2c5;
+    --rule: #1b1a17;
+    --text-primary: #1b1a17;
+    --text-secondary: #6b6458;
+    --accent: #22396b;
+    --flag-red: #a8313a;
+    --nodata: #ebe5da;
+    --band: rgba(194, 90, 32, 0.16);
+    --line: #1b1a17;
+    --proj: #a8313a;
+    --threshold: #1b1a17;
+    --warn-bg: transparent;
+    --warn-border: #1b1a17;
+    --p0: #e9a063; --p1: #dc7c3b; --p2: #c35a20; --p3: #983a12; --p4: #5c210b;
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
       color-scheme: dark;
-      --surface-0: #111213; --surface-1: #191919; --border: #2e3135;
-      --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #6aabf1;
-      --nodata: #2a2d31; --band: rgba(51, 140, 237, 0.25); --line: #efefef; --proj: #6aabf1;
-      --threshold: #eb6263; --warn-bg: #2b2414; --warn-border: #a8771c;
-      --p0: #1757ac; --p1: #2370cd; --p2: #338ced; --p3: #6aabf1; --p4: #b6d5f8;
+      --surface-0: #1a1714; --surface-1: #1a1714; --border: #3a342d; --rule: #ece6dc;
+      --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
+      --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
+      --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
+      --p0: #7f3715; --p1: #a8481a; --p2: #d0672c; --p3: #eb9455; --p4: #f8c597;
     }
   }
   :root[data-theme="dark"] {
       color-scheme: dark;
-      --surface-0: #111213; --surface-1: #191919; --border: #2e3135;
-      --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #6aabf1;
-      --nodata: #2a2d31; --band: rgba(51, 140, 237, 0.25); --line: #efefef; --proj: #6aabf1;
-      --threshold: #eb6263; --warn-bg: #2b2414; --warn-border: #a8771c;
-      --p0: #1757ac; --p1: #2370cd; --p2: #338ced; --p3: #6aabf1; --p4: #b6d5f8;
+      --surface-0: #1a1714; --surface-1: #1a1714; --border: #3a342d; --rule: #ece6dc;
+      --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
+      --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
+      --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
+      --p0: #7f3715; --p1: #a8481a; --p2: #d0672c; --p3: #eb9455; --p4: #f8c597;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--surface-0); color: var(--text-primary);
-         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* Bulletin: serif for headings and headline figures, sans for controls and data */
+  h1, h2, .brand, .headline, .warn, summary, footer strong { font-family: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif; }
   a { color: var(--accent); }
-  header { background: #13294b; color: #fff; }
+  header { background: var(--surface-0); color: var(--text-primary); position: relative; padding-bottom: 6px; }
+  /* masthead rule: a quiet nod to the flag, navy over red */
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
+    background: linear-gradient(var(--accent) 0 2px, transparent 2px 4px, var(--flag-red) 4px 6px); }
+  header .brand .star { color: var(--flag-red); font-size: .55em; vertical-align: .55em; margin-left: .12em; }
   header .inner { max-width: 74rem; margin: 0 auto; padding: .7rem 1rem; display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
-  header .brand { font-weight: 700; font-size: 1.15rem; }
-  header .brand small { font-weight: 400; opacity: .75; margin-left: .5rem; font-size: .8rem; }
+  header .inner { padding-top: 1rem; padding-bottom: .75rem; }
+  header .brand { font-weight: 700; font-size: 1.85rem; letter-spacing: -.01em; line-height: 1; }
+  header .brand small { font-weight: 400; font-style: italic; color: var(--text-secondary); margin-left: .55rem; font-size: .95rem; letter-spacing: 0; }
   header nav { margin-left: auto; display: flex; gap: 1.2rem; font-size: .92rem; }
-  header nav a { color: #fff; text-decoration: none; opacity: .65; }
-  header nav a[aria-current="page"] { opacity: 1; border-bottom: 2px solid #5fb3c4; padding-bottom: 2px; }
+  header nav a { color: var(--text-primary); text-decoration: none; opacity: .6; font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; }
+  header nav a[aria-current="page"] { opacity: 1; border-bottom: 2px solid var(--flag-red); padding-bottom: 3px; }
   header nav a[aria-disabled="true"] { cursor: default; }
   main { max-width: 74rem; margin: 0 auto; padding: 1rem; }
-  .warn { background: var(--warn-bg); border-left: 4px solid var(--warn-border); padding: .55rem .85rem; margin: 0 0 1rem; font-size: .9rem; }
+  .warn { background: var(--warn-bg); border-top: 1px solid var(--warn-border); border-bottom: 1px solid var(--warn-border); padding: .5rem 0; margin: 0 0 1rem; font-size: .98rem; font-style: italic; }
+  .exp-warn { border-top-color: var(--accent); border-bottom-color: var(--accent); border-top-width: 2px; }
   .layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; }
-  h1 { font-size: 1.15rem; margin: 0 0 .15rem; }
+  .card { background: transparent; border: 0; border-top: 1px solid var(--rule); border-radius: 0; padding: 1rem 0 0; }
+  h1 { font-size: 1.85rem; line-height: 1.15; letter-spacing: -.015em; margin: 0 0 .35rem; }
+  h2 { font-size: 1.45rem; letter-spacing: -.01em; margin: 0 0 .3rem; }
   h2 { font-size: 1.3rem; margin: 0 0 .4rem; }
   .sub { color: var(--text-secondary); font-size: .85rem; margin: 0 0 .8rem; }
   .controls { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; margin-bottom: .8rem; font-size: .9rem; }
@@ -69,7 +80,7 @@
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
   .seg button { border: 0; background: var(--surface-1); color: var(--text-primary); padding: .3rem .7rem; font: inherit; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--border); }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-0); }
   #map { width: 100%; height: auto; display: block; }
   .tile { cursor: pointer; }
   .tile rect.bg { stroke: var(--surface-1); stroke-width: 2; }
@@ -84,7 +95,7 @@
   .stat { display: grid; grid-template-columns: auto 1fr; gap: .15rem .8rem; font-size: .9rem; margin: .5rem 0 .8rem; }
   .stat dt { color: var(--text-secondary); }
   .stat dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .headline { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .headline { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .headline-label { color: var(--text-secondary); font-size: .88rem; }
   .range-note { font-size: .82rem; color: var(--text-secondary); }
   .flags { font-size: .82rem; color: var(--text-secondary); padding-left: 1.1rem; margin: .4rem 0 0; }
@@ -98,12 +109,12 @@
   summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
   footer { max-width: 74rem; margin: 0 auto; padding: 0 1rem 2rem; color: var(--text-secondary); font-size: .8rem; }
   .credit { margin-top: .4rem; }
-  .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--warn-border); color: var(--text-primary); background: var(--warn-bg); vertical-align: 2px; }
+  .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .45rem; border-radius: 0; border: 1px solid var(--rule); color: var(--text-primary); background: transparent; vertical-align: 2px; letter-spacing: .02em; }
   .exp-toggle { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
-  .exp-toggle input { accent-color: var(--warn-border); width: 1rem; height: 1rem; }
+  .exp-toggle input { accent-color: var(--accent); width: 1rem; height: 1rem; }
   .exp-warn { margin: 0 0 .8rem; }
   .exp-warn p { margin: .3rem 0 0; }
-  .badge.exp { border-color: var(--warn-border); background: var(--warn-border); color: #191919; }
+  .badge.exp { border-color: var(--accent); background: var(--accent); color: var(--surface-0); }
   @media (max-width: 520px) {
     .tile .pv { display: none; }
     .tile .ab { font-size: 18px; transform: translateY(7px); }
@@ -114,7 +125,7 @@
 <body>
 <header>
   <div class="inner">
-    <div class="brand">Headroom<small>HospitalHeadroom.org</small></div>
+    <div class="brand">Headroom<span class="star" aria-hidden="true">★</span><small>HospitalHeadroom.org</small></div>
     <nav aria-label="Main">
       <a href="#" aria-current="page">Outlook</a>
       <a aria-disabled="true" title="Coming soon">Trigger Designer</a>
@@ -242,8 +253,8 @@ function buildMap() {
     const g = document.createElementNS(SVGNS, "g");
     g.setAttribute("class", "tile"); g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.dataset.geo = abbr;
     const x = X0 + col * (TILE + GAP), y = Y0 + row * (TILE + GAP);
-    g.innerHTML = `<rect class="bg" x="${x}" y="${y}" width="${TILE}" height="${TILE}" rx="5"/>
-      <rect class="hatch" x="${x}" y="${y}" width="${TILE}" height="${TILE}" rx="5" fill="url(#hatch)" visibility="hidden"/>
+    g.innerHTML = `<rect class="bg" x="${x}" y="${y}" width="${TILE}" height="${TILE}" rx="0"/>
+      <rect class="hatch" x="${x}" y="${y}" width="${TILE}" height="${TILE}" rx="0" fill="url(#hatch)" visibility="hidden"/>
       <text class="ab" x="${x + TILE / 2}" y="${y + 20}" text-anchor="middle" font-size="13" font-weight="700">${abbr}</text>
       <text class="pv" x="${x + TILE / 2}" y="${y + 36}" text-anchor="middle" font-size="11"></text>`;
     g.addEventListener("click", () => select(abbr));
