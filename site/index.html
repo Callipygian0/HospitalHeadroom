@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surge Countdown</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1b2733; }
+  .warn { background: #fdf3e3; border-left: 4px solid #e0a030; padding: .6rem .9rem; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: .3rem .5rem; border-bottom: 1px solid #e3e7ec; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .flag { color: #a15c00; font-size: .85em; }
+</style>
+</head>
+<body>
+<h1>Surge Countdown</h1>
+<p class="warn" id="disclaimer">Experimental. Not official guidance.</p>
+<p>Placeholder until the pressure map lands (milestone M1). Data: <span id="meta">loading…</span></p>
+<table>
+  <thead><tr><th>State</th><th>Week ending</th><th>Inpatient occupancy</th><th>ICU occupancy</th><th>Respiratory share</th><th>Resp. admissions w/w</th><th>Flags</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+const pct = (x) => (x == null ? "–" : (100 * x).toFixed(1) + "%");
+const signed = (x) => (x == null ? "–" : (x > 0 ? "+" : "") + (100 * x).toFixed(0) + "%");
+fetch("data/current.json")
+  .then((r) => r.json())
+  .then((d) => {
+    document.getElementById("disclaimer").textContent = d.disclaimer;
+    document.getElementById("meta").textContent = `latest week ${d.latest_week}, snapshot ${d.snapshot_id ?? "local"}`;
+    const rows = Object.entries(d.states).sort(([a], [b]) => a.localeCompare(b));
+    document.getElementById("rows").innerHTML = rows
+      .map(([geo, s]) => `<tr><td>${geo}</td><td>${s.week}</td><td>${pct(s.occupancy)}</td><td>${pct(s.icu_occupancy)}</td>
+        <td>${pct(s.resp_share)}</td><td>${signed(s.resp_admissions_wow)}</td><td class="flag">${s.flags.join(", ")}</td></tr>`)
+      .join("");
+  })
+  .catch(() => (document.getElementById("meta").textContent = "not yet published"));
+</script>
+</body>
+</html>

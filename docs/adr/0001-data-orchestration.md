@@ -1,6 +1,6 @@
 # ADR 0001 — Data orchestration
 
-- **Status:** Proposed (December 2026)
+- **Status:** Accepted (17 December 2026). Python; raw snapshots in GitHub Releases.
 - **Decides:** how data gets from public sources to the static site, and how "as it was known at the time" is stored.
 
 ## Context
@@ -10,7 +10,7 @@
 - The hard part is **time, not volume**: honest backtests need every value *as it was known on date t*, and US federal datasets have a habit of vanishing.
 - No server, no database, no budget, one part-time maintainer.
 
-## Decision (proposed)
+## Decision
 
 ### 1. Bitemporal, append-only store
 
@@ -70,7 +70,17 @@ source | metric | geo | target_week | issue_date | value | (quantile) | snapshot
 
 ## Open questions
 
-1. Python or R?
-2. Raw snapshots: GitHub Releases (proposed) vs a separate data repo?
+1. ~~Python or R?~~ Python.
+2. ~~Raw snapshots: Releases vs data repo?~~ Releases.
 3. Does Delphi's HHS archive give usable vintages for 2022–24 occupancy, or only admissions? (Phase 0 spike.)
 4. Front end: DuckDB-WASM vs pre-baked JSON?
+
+## Implementation notes (added while building Phase 1)
+
+- **NHSN's dataset already carries the HHS-era history** (real API pages contain 2021 weeks), under the same field names. The separate HHS time series may only be needed for 2020 or for cross-checks.
+- **Counts only; ratios computed by us.** NHSN's precomputed percentage columns are not unit-consistent (the same column appears as `0.93` and `92.93`). The one exception, the share of hospitals reporting, is normalised explicitly (`metrics.py`).
+- **Delta-encoded store.** A row is appended only when a key's value changes; a value that disappears from the feed is recorded as a tombstone (`value = NULL`). Replaying all raw snapshots reproduces the store exactly (tested).
+- **Issue date** = the source's own `rowsUpdatedAt` where it reports one, else fetch time.
+- **Gate failure** keeps the raw snapshot as a *pre-release* ("quarantined"): kept as evidence, never used as the restore point for the store.
+- **Polls twice daily**; a no-change run costs one metadata request per source.
+- Forecast hubs and Delphi are not snapshotted weekly: both are already versioned archives.

@@ -1,0 +1,76 @@
+"""Source registry.
+
+Each source knows how to (a) cheaply ask "has anything changed?" and (b) fetch
+its full contents as bytes. Parsing lives in stage.py; this module never
+interprets data, so raw snapshots stay byte-for-byte what the source served.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import httpx
+
+SOCRATA = "https://data.cdc.gov"
+TIMEOUT = httpx.Timeout(60.0, connect=20.0)
+USER_AGENT = "surge-countdown-pipeline (+open-source public-health tool)"
+
+
+@dataclass(frozen=True)
+class Source:
+    name: str
+    filename: str
+    url: str
+    freshness_url: str | None
+    required: bool  # a required source failing to fetch fails the run
+
+    def freshness(self, client: httpx.Client) -> str | None:
+        """An opaque token that changes when the source's data changes."""
+        if self.freshness_url is None:
+            return None
+        meta = client.get(self.freshness_url).raise_for_status().json()
+        # Socrata: rowsUpdatedAt changes on data loads; viewLastModified also
+        # changes on metadata edits, so prefer the former.
+        ts = meta.get("rowsUpdatedAt") or meta.get("viewLastModified")
+        return datetime.fromtimestamp(int(ts), UTC).isoformat() if ts else None
+
+    def fetch(self, client: httpx.Client) -> bytes:
+        return client.get(self.url).raise_for_status().content
+
+
+def _socrata(name: str, dataset_id: str, required: bool) -> Source:
+    # The /resource/ endpoint returns API field names (e.g. "numinptbeds");
+    # the /api/views/.../rows.csv export uses display names, which change.
+    return Source(
+        name=name,
+        filename=f"{name}.csv",
+        url=f"{SOCRATA}/resource/{dataset_id}.csv?$limit=1000000&$order=weekendingdate,jurisdiction",
+        freshness_url=f"{SOCRATA}/api/views/{dataset_id}.json",
+        required=required,
+    )
+
+
+SOURCES: tuple[Source, ...] = (
+    # Weekly Hospital Respiratory Data (HRD): final weekly release.
+    _socrata("nhsn", "ua7e-t2fy", required=True),
+    # Preliminary mid-week release of the same data; snapshotted for its
+    # vintage value, not yet used in marts.
+    _socrata("nhsn_prelim", "mpgq-jmmr", required=False),
+    Source(
+        name="census_population",
+        filename="census_population.csv",
+        url="https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/state/totals/NST-EST2024-ALLDATA.csv",
+        freshness_url=None,
+        required=False,
+    ),
+)
+
+# Not snapshotted weekly, by design:
+# - CDC forecast hubs: they are git repos, so git history *is* their vintage
+#   archive (plus the hubverse archive). Pulled in Phase 2.
+# - Delphi Epidata: itself a versioned archive; queried for pre-launch vintages.
+
+
+def client() -> httpx.Client:
+    return httpx.Client(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True)

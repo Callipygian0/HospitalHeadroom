@@ -19,6 +19,21 @@ data/       LATEST.json manifest only; raw snapshots live in GitHub Releases
 docs/       Methods page and architecture decision records (docs/adr/)
 ```
 
+## Running the pipeline
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run pytest -q              # tests, offline
+uv run surge check            # has any source changed since the last snapshot?
+uv run surge run --force      # snapshot -> stage -> validate -> publish (data/marts/)
+uv run surge publish --as-of 2025-01-15 --out /tmp/then   # the site as it would have looked then
+uv run surge rebuild          # replay every raw snapshot into a fresh store
+```
+
+In production this runs on a schedule via `.github/workflows/pipeline.yml`.
+
 See [docs/adr/0001-data-orchestration.md](docs/adr/0001-data-orchestration.md) for the data architecture.
 
 ## Licence
