@@ -121,8 +121,8 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES)
                 pe = {th: s.p_exceed(th) for th in THRESHOLDS}
                 for i, wk in enumerate(s.weeks):
                     y = truth.get((geo, wk))
-                    if y is None or wk > last_truth:
-                        continue
+                    if y is None or wk > last_truth or _in_gap(wk):
+                        continue  # gap weeks: e.g. WV "100% full" from 5 of 58 hospitals
                     k = (wk - t0).days // 7
                     sd = (sig.get(geo) or (None,) * 4)[min(k, 4) - 1] or 0.02
                     horizon = (wk - ref).days // 7
@@ -137,7 +137,8 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES)
                     end = s.window_end(n)
                     idx = [i for i, wk in enumerate(s.weeks) if wk <= end]
                     ys = [truth.get((geo, s.weeks[i])) for i in idx]
-                    if not idx or any(v is None for v in ys) or s.weeks[idx[-1]] > last_truth:
+                    if not idx or any(v is None for v in ys) or s.weeks[idx[-1]] > last_truth \
+                            or any(_in_gap(s.weeks[i]) for i in idx):
                         continue
                     for th in THRESHOLDS:
                         lo, hi = model.within_bounds([pe[th][i] for i in idx])

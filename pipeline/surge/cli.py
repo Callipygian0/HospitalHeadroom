@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from . import config, forecasts, publish, snapshot, stage, store, validate
+from . import backtest, config, forecasts, publish, snapshot, stage, store, validate
 
 log = logging.getLogger("surge")
 
@@ -116,6 +116,19 @@ def cmd_publish(args) -> int:
     return 0
 
 
+def cmd_backtest(args) -> int:
+    con = store.connect()
+    forecasts.load_into(con)
+    summary = backtest.summarise(backtest.run(con))
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(summary, indent=1, default=str) + "\n")
+    w = summary["weekly"]["all"]
+    log.info("backtest: %d rounds, Brier %.4f vs baseline %.4f -> %s",
+             summary["rounds_scored"], w["brier"], w["brier_baseline"], out)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(prog="surge")
@@ -138,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
     pub.add_argument("--as-of", type=date.fromisoformat)
     pub.add_argument("--out")
     pub.set_defaults(fn=cmd_publish)
+
+    bt = sub.add_parser("backtest", help="calibration backtest over all archived forecast rounds")
+    bt.add_argument("--out", default=str(config.DATA / "backtest" / "calibration.json"))
+    bt.set_defaults(fn=cmd_backtest)
 
     args = p.parse_args(argv)
     return args.fn(args)
