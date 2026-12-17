@@ -40,6 +40,9 @@ from . import config, store
 # (the non-respiratory share fell ~12 points in January 2022), which taught
 # the calendar a January collapse that never recurred. Backtest 2026-12-17.
 FIRST_SEASON = 2022
+# Which share the calendar learns from: "nonflu" (everything but flu, so the
+# usual winter COVID-19/RSV rise is included) or "nonresp" (holidays only).
+CALENDAR_SERIES = "nonresp"
 SHRINK_YEARS = 2.0  # pseudo-years of national pattern blended into each state's
 MIN_YEARS = 2
 
@@ -85,6 +88,11 @@ def same_position(w: date, season: int) -> date:
     return cand
 
 
+def touches_holiday(t0: date, w: date) -> bool:
+    """True when the forecast starts or ends in a Thanksgiving or Christmas window."""
+    return key(t0)[0] != "W" or key(w)[0] != "W"
+
+
 @dataclass
 class Shift:
     mean: float = 0.0  # expected change in the non-flu share, t0 -> target
@@ -100,6 +108,9 @@ def _in_gap(d: date) -> bool:
 class Series:
     nonresp: dict[str, dict[date, float]]  # (occupied − flu − COVID − RSV) / beds: drives the calendar
     nonflu: dict[str, dict[date, float]]  # (occupied − flu) / beds: what the model projects
+
+    def calendar(self, geo: str) -> dict[date, float]:
+        return getattr(self, CALENDAR_SERIES).get(geo, {})
 
 
 def load_series(con: duckdb.DuckDBPyConnection, as_of: date | None, source: str = "nhsn") -> Series:
@@ -161,7 +172,8 @@ def residual_sigmas(cal: Series, geo: str, t0: date, ks=(1, 2, 3), lookback_week
     """Per-k sd of the non-flu share's k-week change AFTER removing the
     calendar shift: the wobble left once holidays are accounted for.
     Calendar shifts for past start weeks use other seasons' data up to t0."""
-    nf, nr, nat = cal.nonflu.get(geo, {}), cal.nonresp.get(geo, {}), cal.nonresp.get("US", {})
+    nf = cal.nonflu.get(geo, {})
+    nr, nat = cal.calendar(geo), cal.calendar("US")
     if not nf:
         return None
     last = max(nf)
