@@ -8,9 +8,11 @@ An open tool that turns CDC's official forecasts into beds-occupied projections,
 
 > **Experimental. Not official guidance. Not for clinical or operational use without local judgement.**
 
-- **Outlook** — per state, the chance beds pass a user-chosen threshold within 1–3 weeks (flu first; COVID-19 and RSV next).
-- **Trigger Designer** — write surge-plan rules on official CDC signals and backtest them on data *as it was known at the time*.
-- **Countdown** — live probability each plan fires in the next 1–3 weeks.
+- **Outlook** (live, flu only) — per state, the chance beds pass a user-chosen threshold within 1–3 weeks. COVID-19 and RSV are next.
+- **Trigger Designer** (planned) — write surge-plan rules on official CDC signals and backtest them on data *as it was known at the time*.
+- **Countdown** (planned) — live probability each plan fires in the next 1–3 weeks.
+
+Live at [hospitalheadroom.org](https://hospitalheadroom.org); see the [Methods](https://hospitalheadroom.org/methods.html) page.
 
 Headroom makes no admissions forecasts of its own: it builds on CDC's official FluSight, CovidHub and RSV ensembles.
 
