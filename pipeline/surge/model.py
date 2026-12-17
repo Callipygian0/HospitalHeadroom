@@ -496,7 +496,7 @@ def outlook(
     seasonal_calendar: bool = True,
     viruses: tuple[str, ...] = ("flu",),
     bias_correct: bool = False,
-    stay_model: str = "little",
+    stay_model: str = "dynamic",
 ) -> dict[str, StateOutlook]:
     """Build the flu outlook for every state. `con` must hold tables obs and fc.
 
@@ -522,11 +522,12 @@ def outlook(
     track record (bias_factors), learned only from rounds known by as_of.
     Experimental: see docs/backtest/2026-12-17-bias.md.
 
-    stay_model="little" (M1): beds = average stay x admissions that week.
-    "dynamic": beds start from today's census and drain, C_t = alpha*A_t +
+    stay_model="dynamic" (live default since 2026-12-17, decision log):
+    beds start from today's census and drain, C_t = alpha*A_t +
     rho*C_{t-1} (census_dynamics). Quantiles are carried level by level
     across weeks (forecast errors assumed to move together over weeks).
-    Experimental: see docs/backtest/2026-12-17-dynamic-stay.md."""
+    "little" (the original M1): beds = average stay x admissions that week.
+    See docs/backtest/2026-12-17-dynamic-stay.md."""
     if stay_model not in ("little", "dynamic"):
         raise ValueError("stay_model must be 'little' or 'dynamic'")
     if viruses not in BASELINES:

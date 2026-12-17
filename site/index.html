@@ -177,8 +177,8 @@
 </main>
 
 <footer>
-  <p><strong>How to read this.</strong> Flu only, for now: CDC's FluSight ensemble forecasts of flu admissions are converted to beds occupied using each state's estimated length of stay. Everything else in hospital (including COVID-19 and RSV) follows its usual holiday pattern, with its usual week-to-week variation added.
-    For windows longer than a week, the chance is shown as "at least": the true chance of crossing at any point in the window lies between the largest single-week chance and the sum of the weekly chances, and the map shows the lower end. In our backtest of past seasons, what happened was at or above that lower end.
+  <p><strong>How to read this.</strong> Flu only, for now: CDC's FluSight ensemble forecasts of flu admissions are converted to beds occupied, starting from the flu patients in hospital today. Everything else in hospital (including COVID-19 and RSV) follows its usual holiday pattern, with its usual week-to-week variation added.
+    For windows longer than a week, the chance is shown as "at least": the true chance of crossing at any point in the window lies between the largest single-week chance and the sum of the weekly chances, and the map shows the lower end. In our backtest of past seasons, what happened was close to or above that lower end.
     Hatched states have fewer than 80% of hospitals reporting in the most recent fully reported week.</p>
   <p>Data: <a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">CDC NHSN Hospital Respiratory Data</a> ·
     Forecasts: <a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">CDC FluSight ensemble</a> ·
@@ -399,7 +399,7 @@ function renderPanel() {
   const head = w ? atLeast(w[0], w[1], floor, ceil) : "No forecast";
   $("p-headline").innerHTML = head.startsWith("at least") ? `<span class="qual">At least</span> ${head.slice(9)}` : head;
   $("p-range").textContent = w && probText(w[0], floor, ceil) !== probText(w[1], floor, ceil)
-    ? `Could be as high as ${probText(w[1], floor, ceil)}, depending on how the weeks are linked. In past seasons, what happened was at or above the lower figure.`
+    ? `Could be as high as ${probText(w[1], floor, ceil)}, depending on how the weeks are linked. In past seasons, what happened was close to or above the lower figure.`
     : "";
   $("p-peak").textContent = w ? peakNote(s, state.thr, state.win, floor, ceil) : "";
   $("p-stats").innerHTML = s ? `
@@ -407,7 +407,7 @@ function renderPanel() {
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
     ${rtRow(s.cdc_rt, d.cdc_rt_date)}
     ${fillRow(s)}
-    <dt>Estimated flu stay</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
+    <dt>Average flu stay, last 8 weeks</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
     <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>` : "";
   const t = d.thresholds.findIndex((x) => Math.abs(x - state.thr) < 1e-9);
   document.querySelector("#p-weeks tbody").innerHTML = s && s.weeks ? s.weeks.map((wk, i) =>

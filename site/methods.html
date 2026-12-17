@@ -130,11 +130,12 @@
 <p>The pipeline checks the sources twice a day. Every download is kept as a dated snapshot, stored so that any past day's data can be replayed exactly as it was known then. Reporting was voluntary from May to October 2024; those weeks are flagged and left out of all estimates.</p>
 
 <h2>From admissions to beds</h2>
-<p><strong>Length of stay.</strong> On average, beds occupied ≈ admissions × length of stay (Little's law). For each state, over the last 8 weeks:</p>
-<div class="formula">stay = flu patients in hospital ÷ weekly flu admissions</div>
-<p>Small states, with few admissions, are pulled towards the national figure, and stays are kept between 2 and 14 days.</p>
+<p><strong>Flu patients in hospital.</strong> The projection starts from the flu patients in hospital today. Each week, some of them go home, and newly admitted patients arrive:</p>
+<div class="formula">flu patients this week = α × flu admissions this week + ρ × flu patients last week</div>
+<p>α is how much of a week's admissions shows up in that week's average count; ρ is the share of last week's patients still there. Both are fitted on each state's last 26 weeks, and small states, with few admissions, are pulled towards the national fit. Admissions come from CDC's ensemble forecast; the week between the latest hospital data and the first forecast week is filled halfway between the two.</p>
+<p>Until December 2026 the model used a simpler rule, average stay × admissions, which ignores the patients already in hospital and reads low while a season is rising. The new rule was more accurate in three of the four backtested seasons (<a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-dynamic-stay.md">report</a>). The state panel still shows the average stay over the last 8 weeks (flu patients ÷ weekly admissions) as a description of recent data.</p>
 <p><strong>Projection.</strong> For each forecast week:</p>
-<div class="formula">occupancy = everything-else share + stay × flu admissions ÷ staffed beds</div>
+<div class="formula">occupancy = everything-else share + flu patients ÷ staffed beds</div>
 <p>Staffed beds are taken from the week two weeks back, because the newest week is always under-reported: late hospitals fill it in over the following week or two.</p>
 
 <h2>Everything else in hospital</h2>
@@ -148,7 +149,7 @@
 <p>For each week, the chance of passing your threshold comes from combining CDC's forecast spread with the "everything else" spread. Chances beyond CDC's outermost forecast quantiles are shown as "&lt;1%" or "&gt;99%".</p>
 <p><strong>Within 2 or 3 weeks.</strong> Without knowing how forecast errors in consecutive weeks are linked, the chance of crossing at <em>any</em> point is only known to lie in a range:</p>
 <div class="formula">largest single-week chance ≤ chance within N weeks ≤ sum of weekly chances</div>
-<p>The map and headline show the lower end as "at least". In the backtest, what happened was at or above the lower end in every probability band. In big flu seasons the truth drifted towards the upper end.</p>
+<p>The map and headline show the lower end as "at least". In the backtest of the current model, when the lower end was 40% or more, what happened was 7–13 points above it. Below 40% it was close but slightly generous: "at least 29%" happened 27% of the time, "at least 14%" happened 13%. In big flu seasons the truth drifted towards the upper end.</p>
 
 <h2>Experimental: latest data</h2>
 <p>CDC's preliminary release arrives mid-week, before many hospitals have reported. The experimental view uses it and scales up the newest week's bed count for hospitals that have not reported yet. It is clearly labelled, may be inaccurate, and keeps a running track record of how its estimates compared with the final figures.</p>
@@ -157,10 +158,10 @@
 <p>The model has been backtested in "pseudo-real time": for 90 CDC forecast rounds from 2023 to 2026, it was rerun using only data that would have been available then (with a two-week reporting lag), and compared with what happened.</p>
 <table>
 <tr><th>Measure</th><th class="n">Result</th></tr>
-<tr><td>Accuracy vs a naive "no change" forecast (Brier skill)</td><td class="n">+11%</td></tr>
+<tr><td>Accuracy vs a naive "no change" forecast (Brier skill)</td><td class="n">+12%</td></tr>
 <tr><td>80% range contained the outcome</td><td class="n">81%</td></tr>
-<tr><td>… in December</td><td class="n">71%</td></tr>
-<tr><td>… in January</td><td class="n">74%</td></tr>
+<tr><td>… in December</td><td class="n">70%</td></tr>
+<tr><td>… in January</td><td class="n">75%</td></tr>
 </table>
 <figure class="calfig">
 <div class="legend"><span><i style="background:var(--cal-1)"></i>Chance in a single week</span><span><i style="background:var(--cal-2)"></i>“At least” chance, within 2 weeks</span></div>
@@ -189,34 +190,34 @@
 <text class="note" x="355.8" y="168.1" transform="rotate(-36 355.8 168.1)">perfect calibration</text>
 <text class="axis" x="297.0" y="394" text-anchor="middle">What the outlook said</text>
 <text class="axis" transform="translate(13 185.0) rotate(-90)" text-anchor="middle">How often it happened</text>
-<polyline class="link" style="stroke:var(--cal-1)" points="57.5,352.7 87.2,332.3 122.9,313.3 195.2,272.8 294.9,189.9 395.1,97.4 485.1,50.1 534.4,22.7"/>
-<g class="pt"><circle class="hit" cx="57.5" cy="352.7" r="12"/><circle cx="57.5" cy="352.7" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 1%–5%: said 1% on average, happened 0% (73,529 cases)</title></g>
-<g class="pt"><circle class="hit" cx="87.2" cy="332.3" r="12"/><circle cx="87.2" cy="332.3" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 5%–10%: said 7% on average, happened 6% (2,810 cases)</title></g>
-<g class="pt"><circle class="hit" cx="122.9" cy="313.3" r="12"/><circle cx="122.9" cy="313.3" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 10%–20%: said 14% on average, happened 12% (2,702 cases)</title></g>
-<g class="pt"><circle class="hit" cx="195.2" cy="272.8" r="12"/><circle cx="195.2" cy="272.8" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 20%–40%: said 29% on average, happened 24% (3,598 cases)</title></g>
-<g class="pt"><circle class="hit" cx="294.9" cy="189.9" r="12"/><circle cx="294.9" cy="189.9" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 40%–60%: said 50% on average, happened 49% (2,596 cases)</title></g>
-<g class="pt"><circle class="hit" cx="395.1" cy="97.4" r="12"/><circle cx="395.1" cy="97.4" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 60%–80%: said 70% on average, happened 76% (2,597 cases)</title></g>
-<g class="pt"><circle class="hit" cx="485.1" cy="50.1" r="12"/><circle cx="485.1" cy="50.1" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 80%–95%: said 88% on average, happened 90% (3,066 cases)</title></g>
-<g class="pt"><circle class="hit" cx="534.4" cy="22.7" r="12"/><circle cx="534.4" cy="22.7" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 95%–99%: said 98% on average, happened 98% (5,747 cases)</title></g>
-<polyline class="link" style="stroke:var(--cal-2)" points="57.6,352.3 87.4,325.8 122.5,303.9 194.5,255.8 295.0,147.0 396.5,67.9 486.2,26.9 534.5,18.3"/>
-<g class="pt"><circle class="hit" cx="57.6" cy="352.3" r="12"/><circle cx="57.6" cy="352.3" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 1%–5%: said 1% on average, happened 1% (16,872 cases)</title></g>
-<g class="pt"><circle class="hit" cx="87.4" cy="325.8" r="12"/><circle cx="87.4" cy="325.8" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 5%–10%: said 7% on average, happened 8% (719 cases)</title></g>
-<g class="pt"><circle class="hit" cx="122.5" cy="303.9" r="12"/><circle cx="122.5" cy="303.9" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 10%–20%: said 14% on average, happened 15% (627 cases)</title></g>
-<g class="pt"><circle class="hit" cx="194.5" cy="255.8" r="12"/><circle cx="194.5" cy="255.8" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 20%–40%: said 29% on average, happened 29% (878 cases)</title></g>
-<g class="pt"><circle class="hit" cx="295.0" cy="147.0" r="12"/><circle cx="295.0" cy="147.0" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 40%–60%: said 50% on average, happened 61% (622 cases)</title></g>
-<g class="pt"><circle class="hit" cx="396.5" cy="67.9" r="12"/><circle cx="396.5" cy="67.9" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 60%–80%: said 70% on average, happened 85% (586 cases)</title></g>
-<g class="pt"><circle class="hit" cx="486.2" cy="26.9" r="12"/><circle cx="486.2" cy="26.9" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 80%–95%: said 89% on average, happened 97% (683 cases)</title></g>
-<g class="pt"><circle class="hit" cx="534.5" cy="18.3" r="12"/><circle cx="534.5" cy="18.3" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 95%–99%: said 98% on average, happened 99% (1,453 cases)</title></g>
+<polyline class="link" style="stroke:var(--cal-1)" points="57.5,352.9 87.2,336.3 122.6,317.9 195.3,280.2 295.1,199.4 396.8,108.5 485.5,53.1 534.5,22.8"/>
+<g class="pt"><circle class="hit" cx="57.5" cy="352.9" r="12"/><circle cx="57.5" cy="352.9" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 1%–5%: said 1% on average, happened 0% (73,021 cases)</title></g>
+<g class="pt"><circle class="hit" cx="87.2" cy="336.3" r="12"/><circle cx="87.2" cy="336.3" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 5%–10%: said 7% on average, happened 5% (2,867 cases)</title></g>
+<g class="pt"><circle class="hit" cx="122.6" cy="317.9" r="12"/><circle cx="122.6" cy="317.9" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 10%–20%: said 14% on average, happened 11% (2,744 cases)</title></g>
+<g class="pt"><circle class="hit" cx="195.3" cy="280.2" r="12"/><circle cx="195.3" cy="280.2" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 20%–40%: said 29% on average, happened 22% (3,536 cases)</title></g>
+<g class="pt"><circle class="hit" cx="295.1" cy="199.4" r="12"/><circle cx="295.1" cy="199.4" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 40%–60%: said 50% on average, happened 46% (2,719 cases)</title></g>
+<g class="pt"><circle class="hit" cx="396.8" cy="108.5" r="12"/><circle cx="396.8" cy="108.5" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 60%–80%: said 70% on average, happened 73% (2,623 cases)</title></g>
+<g class="pt"><circle class="hit" cx="485.5" cy="53.1" r="12"/><circle cx="485.5" cy="53.1" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 80%–95%: said 88% on average, happened 89% (3,109 cases)</title></g>
+<g class="pt"><circle class="hit" cx="534.5" cy="22.8" r="12"/><circle cx="534.5" cy="22.8" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 95%–99%: said 98% on average, happened 98% (6,026 cases)</title></g>
+<polyline class="link" style="stroke:var(--cal-2)" points="57.5,352.5 87.2,332.0 122.0,309.5 195.0,263.9 295.6,163.0 396.8,73.0 485.8,30.3 534.6,18.4"/>
+<g class="pt"><circle class="hit" cx="57.5" cy="352.5" r="12"/><circle cx="57.5" cy="352.5" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 1%–5%: said 1% on average, happened 0% (16,754 cases)</title></g>
+<g class="pt"><circle class="hit" cx="87.2" cy="332.0" r="12"/><circle cx="87.2" cy="332.0" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 5%–10%: said 7% on average, happened 6% (708 cases)</title></g>
+<g class="pt"><circle class="hit" cx="122.0" cy="309.5" r="12"/><circle cx="122.0" cy="309.5" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 10%–20%: said 14% on average, happened 13% (668 cases)</title></g>
+<g class="pt"><circle class="hit" cx="195.0" cy="263.9" r="12"/><circle cx="195.0" cy="263.9" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 20%–40%: said 29% on average, happened 27% (851 cases)</title></g>
+<g class="pt"><circle class="hit" cx="295.6" cy="163.0" r="12"/><circle cx="295.6" cy="163.0" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 40%–60%: said 50% on average, happened 57% (637 cases)</title></g>
+<g class="pt"><circle class="hit" cx="396.8" cy="73.0" r="12"/><circle cx="396.8" cy="73.0" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 60%–80%: said 70% on average, happened 83% (599 cases)</title></g>
+<g class="pt"><circle class="hit" cx="485.8" cy="30.3" r="12"/><circle cx="485.8" cy="30.3" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 80%–95%: said 89% on average, happened 96% (686 cases)</title></g>
+<g class="pt"><circle class="hit" cx="534.6" cy="18.4" r="12"/><circle cx="534.6" cy="18.4" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 95%–99%: said 98% on average, happened 99% (1,537 cases)</title></g>
 <text class="lab" x="199.0" y="286.4" style="fill:var(--cal-1)">single week</text>
 <text class="lab" x="228.4" y="117.4" style="fill:var(--cal-2)">“at least”, 2 weeks</text>
 </svg>
-<figcaption>Dots on the diagonal mean “said 30%, happened 30% of the time”. Above it, things happened more often than stated, which is what “at least” promises. Backtest: 90 CDC forecast rounds, 2023-10-14 to 2026-11-21, all states, thresholds 75–95%. Most cases sit in the 1–5% bin (nothing much happening).</figcaption>
+<figcaption>Dots on the diagonal mean “said 30%, happened 30% of the time”. Above it, things happened more often than stated, which is what “at least” promises. Backtest of the current model: 90 CDC forecast rounds, 2023-10-14 to 2026-11-21, all states, thresholds 75–95%. Most cases sit in the 1–5% bin (nothing much happening).</figcaption>
 <details><summary>Table</summary>
 <table><tr><th>Said (bin)</th><th class="n">Said, average</th><th class="n">Happened</th><th class="n">Cases</th></tr>
-<tr><th colspan="4">Chance in a single week</th></tr><tr><td>1%–5%</td><td class="n">1%</td><td class="n">0%</td><td class="n">73,529</td></tr><tr><td>5%–10%</td><td class="n">7%</td><td class="n">6%</td><td class="n">2,810</td></tr><tr><td>10%–20%</td><td class="n">14%</td><td class="n">12%</td><td class="n">2,702</td></tr><tr><td>20%–40%</td><td class="n">29%</td><td class="n">24%</td><td class="n">3,598</td></tr><tr><td>40%–60%</td><td class="n">50%</td><td class="n">49%</td><td class="n">2,596</td></tr><tr><td>60%–80%</td><td class="n">70%</td><td class="n">76%</td><td class="n">2,597</td></tr><tr><td>80%–95%</td><td class="n">88%</td><td class="n">90%</td><td class="n">3,066</td></tr><tr><td>95%–99%</td><td class="n">98%</td><td class="n">98%</td><td class="n">5,747</td></tr>
-<tr><th colspan="4">“At least” chance, within 2 weeks</th></tr><tr><td>1%–5%</td><td class="n">1%</td><td class="n">1%</td><td class="n">16,872</td></tr><tr><td>5%–10%</td><td class="n">7%</td><td class="n">8%</td><td class="n">719</td></tr><tr><td>10%–20%</td><td class="n">14%</td><td class="n">15%</td><td class="n">627</td></tr><tr><td>20%–40%</td><td class="n">29%</td><td class="n">29%</td><td class="n">878</td></tr><tr><td>40%–60%</td><td class="n">50%</td><td class="n">61%</td><td class="n">622</td></tr><tr><td>60%–80%</td><td class="n">70%</td><td class="n">85%</td><td class="n">586</td></tr><tr><td>80%–95%</td><td class="n">89%</td><td class="n">97%</td><td class="n">683</td></tr><tr><td>95%–99%</td><td class="n">98%</td><td class="n">99%</td><td class="n">1,453</td></tr></table></details>
+<tr><th colspan="4">Chance in a single week</th></tr><tr><td>1%–5%</td><td class="n">1%</td><td class="n">0%</td><td class="n">73,021</td></tr><tr><td>5%–10%</td><td class="n">7%</td><td class="n">5%</td><td class="n">2,867</td></tr><tr><td>10%–20%</td><td class="n">14%</td><td class="n">11%</td><td class="n">2,744</td></tr><tr><td>20%–40%</td><td class="n">29%</td><td class="n">22%</td><td class="n">3,536</td></tr><tr><td>40%–60%</td><td class="n">50%</td><td class="n">46%</td><td class="n">2,719</td></tr><tr><td>60%–80%</td><td class="n">70%</td><td class="n">73%</td><td class="n">2,623</td></tr><tr><td>80%–95%</td><td class="n">88%</td><td class="n">89%</td><td class="n">3,109</td></tr><tr><td>95%–99%</td><td class="n">98%</td><td class="n">98%</td><td class="n">6,026</td></tr>
+<tr><th colspan="4">“At least” chance, within 2 weeks</th></tr><tr><td>1%–5%</td><td class="n">1%</td><td class="n">0%</td><td class="n">16,754</td></tr><tr><td>5%–10%</td><td class="n">7%</td><td class="n">6%</td><td class="n">708</td></tr><tr><td>10%–20%</td><td class="n">14%</td><td class="n">13%</td><td class="n">668</td></tr><tr><td>20%–40%</td><td class="n">29%</td><td class="n">27%</td><td class="n">851</td></tr><tr><td>40%–60%</td><td class="n">50%</td><td class="n">57%</td><td class="n">637</td></tr><tr><td>60%–80%</td><td class="n">70%</td><td class="n">83%</td><td class="n">599</td></tr><tr><td>80%–95%</td><td class="n">89%</td><td class="n">96%</td><td class="n">686</td></tr><tr><td>95%–99%</td><td class="n">98%</td><td class="n">99%</td><td class="n">1,537</td></tr></table></details>
 </figure>
-<p><strong>Not yet calibrated.</strong> The ranges are still too narrow around Christmas and New Year, above all in the record 2024–25 flu season, when CDC's flu forecasts themselves missed. Only three seasons can be backtested so far. Full reports, including what was tried and rejected: <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-calibration.md">calibration</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-seasonal.md">holiday calendar</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-holiday-bands.md">holiday ranges</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-headline.md">headline wording</a>.</p>
+<p><strong>Not yet calibrated.</strong> The ranges are still too narrow around Christmas and New Year, above all in the record 2024–25 flu season, when CDC's flu forecasts themselves missed. Only three seasons can be backtested so far. Full reports, including what was tried and rejected: <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-calibration.md">calibration</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-seasonal.md">holiday calendar</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-holiday-bands.md">holiday ranges</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-headline.md">headline wording</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-dynamic-stay.md">stay model</a>.</p>
 
 <h2>Known gaps</h2>
 <ul>

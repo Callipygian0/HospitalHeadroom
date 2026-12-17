@@ -88,7 +88,7 @@ def _total_sigma_sql(t0: date) -> str:
 
 def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES, seasonal_calendar: bool = True,
         viruses: tuple[str, ...] = ("flu",), first_round: date | None = None, bias_correct: bool = False,
-        stay_model: str = "little") -> dict:
+        stay_model: str = "dynamic") -> dict:
     """`con` holds `obs` (the store) and `fc` (forecasts). Returns the scored rows.
 
     viruses=model.VIRUSES scores M2. Rows then also carry the independent
