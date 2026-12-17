@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from urllib.parse import urlencode
+
 import httpx
 
 log = logging.getLogger(__name__)
@@ -61,6 +63,19 @@ SOURCES: tuple[Source, ...] = (
     # Preliminary mid-week release of the same data; snapshotted for its
     # vintage value, not yet used in marts.
     _socrata("nhsn_prelim", "mpgq-jmmr", required=False),
+    # CDC Current Epidemic Trends (Rt), from ED visits: state nowcasts (horizon 0)
+    # for COVID-19, flu and RSV. Shown in the state panel, credited to CDC.
+    Source(
+        name="cdc_rt",
+        filename="cdc_rt.csv",
+        url=f"{SOCRATA}/resource/ahfs-x44r.csv?" + urlencode({
+            "$limit": 1000000,
+            "$where": "estimate_level='state' AND horizon='0'",
+            "$order": "origin_date,state_code,disease",
+        }),
+        freshness_url=f"{SOCRATA}/api/views/ahfs-x44r.json",
+        required=False,
+    ),
     Source(
         name="census_population",
         filename="census_population.csv",

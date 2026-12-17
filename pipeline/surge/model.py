@@ -14,19 +14,23 @@ For each state, as of a date:
    except flu, and beds is staffed capacity from a *matured* week (the newest
    week is under-reported; see docs/findings/2026-12-17-phase0-data.md).
 
-   The non-flu share is centred on today's value (no trend: a stated M1
-   simplification) but is NOT treated as fixed: it moves by 2-3 percentage
+   The non-flu share starts from today's value and follows its usual holiday
+   movement (seasonal.py: Thanksgiving/Christmas calendar from past seasons).
+   It is NOT treated as fixed: it moves by 2-3 percentage
    points over 1-3 weeks, as much as flu's entire share of beds. Its k-week
    change is modelled as Normal(0, sigma_k), with sigma_k the state's own
-   historical standard deviation of k-week changes (last 2 years, voluntary-
-   reporting gap excluded), assumed independent of the flu forecast error.
+   historical standard deviation of k-week changes after removing the
+   holiday calendar (last 2 years, voluntary-reporting gap excluded), plus the
+   between-year spread of the holiday move for forecasts touching a holiday
+   window; assumed independent of the flu forecast error.
 
 3. Exceedance. For a threshold θ, P_h = P(occupancy at week h > θ), read off the
    interpolated quantiles. The chance of crossing *within* N weeks is bounded
    without any assumption about how weeks are linked:
        max_h P_h  <=  P(within N)  <=  min(1, sum_h P_h)
-   The lower bound (equal to "forecast errors move together across weeks",
-   close to reality) is the headline; the upper bound is shown as the range.
+   The lower bound (equal to "forecast errors move together across weeks")
+   is the headline, shown as "at least"; the upper bound as "could be as high
+   as" (docs/backtest/2026-12-17-headline.md).
 
 Probabilities beyond the ensemble's outermost quantiles (1% and 99%) are
 reported as 0.01 / 0.99 and should be displayed as "<1%" / ">99%".
