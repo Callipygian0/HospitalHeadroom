@@ -146,9 +146,9 @@ class StateOutlook:
         return out
 
 
-def _inputs_sql(as_of: date | None) -> str:
+def _inputs_sql(as_of: date | None, source: str = "nhsn") -> str:
     return f"""
-    WITH known AS ({store.as_of_sql(as_of, source='nhsn')}),
+    WITH known AS ({store.as_of_sql(as_of, source=source)}),
     w AS (
         SELECT geo, target_week,
             max(value) FILTER (metric = 'inpatient_beds')                 AS beds,
@@ -201,9 +201,29 @@ def _sigma_sql(as_of: date | None) -> str:
     """
 
 
-def outlook(con: duckdb.DuckDBPyConnection, as_of: date | None = None, source: str = "flusight") -> dict[str, StateOutlook]:
-    """Build the flu outlook for every state. `con` must hold tables obs and fc."""
-    rows = con.execute(_inputs_sql(as_of)).fetchall()
+def scaled_capacity(beds: float | None, reporting: float | None, matured_reporting: float | None) -> float | None:
+    """Experimental nowcast of a week's capacity before late reports arrive:
+    scale the beds reported so far by the share of hospitals that report once
+    a week has matured. Hospitals differ in size, so this is approximate;
+    nowcast.track_record() measures how approximate."""
+    if not beds or not reporting or not matured_reporting:
+        return None
+    return beds * matured_reporting / reporting
+
+
+def outlook(
+    con: duckdb.DuckDBPyConnection,
+    as_of: date | None = None,
+    source: str = "flusight",
+    experimental: bool = False,
+) -> dict[str, StateOutlook]:
+    """Build the flu outlook for every state. `con` must hold tables obs and fc.
+
+    experimental=True is the opt-in "latest data" variant (decision log 6a, 7):
+    observations come from CDC's preliminary release (about a week fresher) and
+    capacity is the newest week's beds scaled up for hospitals not yet
+    reporting, instead of beds from a matured week."""
+    rows = con.execute(_inputs_sql(as_of, "nhsn_prelim" if experimental else "nhsn")).fetchall()
     nat = next((r for r in rows if r[0] == "US"), None)
     los_nat = (nat[7] / nat[8]) if nat and nat[8] else 0.7  # ~5 days if even national is missing
     sig = {r[0]: [x or 0.0 for x in r[1:]] for r in con.execute(_sigma_sql(as_of)).fetchall()}
@@ -221,6 +241,8 @@ def outlook(con: duckdb.DuckDBPyConnection, as_of: date | None = None, source: s
     out: dict[str, StateOutlook] = {}
     for geo, t0, beds, occ, flu_pts, reporting, cap_beds, pts, adm, cap_reporting in rows:
         los_raw = (pts / adm) if adm else None
+        if experimental:
+            cap_beds = scaled_capacity(beds, reporting, cap_reporting)
         so = StateOutlook(
             geo=geo,
             observed_week=t0,
@@ -233,7 +255,7 @@ def outlook(con: duckdb.DuckDBPyConnection, as_of: date | None = None, source: s
             reporting_share_matured=cap_reporting,
         )
         if cap_beds is None:
-            so.flags.append("capacity_from_latest_week")
+            so.flags.append("capacity_unscaled" if experimental else "capacity_from_latest_week")
         if flu_pts is None:
             so.flags.append("flu_census_missing")
         weeks = {wk: qs for wk, qs in fc.get(geo, {}).items() if wk > t0}

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import config, model, store
+from . import config, model, nowcast, store
 
 DISCLAIMER = "Experimental. Not official guidance. Not for clinical or operational use without local judgement."
 
@@ -126,6 +126,9 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
     (tmp / "current.json").write_text(json.dumps(doc, indent=1))
     if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'fc'").fetchone()[0]:
         (tmp / "outlook.json").write_text(json.dumps(outlook_doc(con, as_of), separators=(",", ":")))
+        if con.execute("SELECT count(*) FROM obs WHERE source = 'nhsn_prelim'").fetchone()[0]:
+            exp = outlook_doc(con, as_of, experimental=True)
+            (tmp / "outlook_experimental.json").write_text(json.dumps(exp, separators=(",", ":")))
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
     return out
@@ -134,13 +137,20 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
 THRESHOLD_GRID = [round(0.60 + 0.01 * i, 2) for i in range(41)]  # 60%..100%
 
 
-def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict:
+EXPERIMENTAL_WARNING = (
+    "Experimental estimate from incomplete reporting: uses CDC's preliminary release and scales up "
+    "the newest week's bed count for hospitals that have not reported yet. It may be inaccurate. "
+    "See its track record."
+)
+
+
+def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None, experimental: bool = False) -> dict:
     """Flu-only outlook (M1). Per-week exceedance on a threshold grid, so the
     browser can apply any user threshold and the within-N-weeks bounds
     (max of per-week P .. min(1, sum)) without re-running the model."""
     states = {}
     ref = None
-    for geo, s in model.outlook(con, as_of).items():
+    for geo, s in model.outlook(con, as_of, experimental=experimental).items():
         ref = ref or s.reference_date
         entry = {
             "observed_week": s.observed_week.isoformat(),
@@ -163,10 +173,20 @@ def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> di
                 "exceed": [[_r(p, 3) for p in s.p_exceed(t)] for t in THRESHOLD_GRID],  # [threshold][week]
             }
         states[geo] = entry
+    extra = {}
+    if experimental:
+        extra = {
+            "experimental": True,
+            "data_source": "CDC NHSN preliminary release",
+            "capacity": "newest week, scaled for hospitals not yet reporting",
+            "warning": EXPERIMENTAL_WARNING,
+            "track_record": nowcast.track_record(con, config.STATES),
+        }
     return {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "as_of": as_of.isoformat() if as_of else None,
-        "model": "flu-only M1",
+        "model": "flu-only M1" + (" (experimental latest data)" if experimental else ""),
+        **extra,
         "calibrated": False,
         "forecast_source": "CDC FluSight ensemble",
         "forecast_reference_date": ref.isoformat() if ref else None,
