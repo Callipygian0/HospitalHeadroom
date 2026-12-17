@@ -23,6 +23,7 @@
     --threshold: #1b1a17;
     --warn-bg: transparent;
     --warn-border: #1b1a17;
+    --cal-1: #2f5fb3; --cal-2: #a8313a;
     --p0: #c6ad8d; --p1: #cc8250; --p2: #b05722; --p3: #823311; --p4: #4f1d0a;
   }
   @media (prefers-color-scheme: dark) {
@@ -32,6 +33,7 @@
       --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
       --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
       --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
+      --cal-1: #6f97e0; --cal-2: #e06368;
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
     }
   }
@@ -41,9 +43,24 @@
       --text-primary: #ece6dc; --text-secondary: #a39a8c; --accent: #9db6e3; --flag-red: #e36b6f;
       --nodata: #2a2520; --band: rgba(235, 148, 85, 0.2); --line: #ece6dc; --proj: #e36b6f;
       --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
+      --cal-1: #6f97e0; --cal-2: #e06368;
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
   }
   * { box-sizing: border-box; }
+  .calfig { margin: 1rem 0 1.5rem; }
+  .calfig svg { width: 100%; max-width: 560px; height: auto; display: block; }
+  .cal .grid { stroke: var(--border); stroke-width: 1; }
+  .cal .diag { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .cal .tick, .cal .note { fill: var(--text-secondary); font-size: 12px; }
+  .cal .axis { fill: var(--text-primary); font-size: 13px; }
+  .cal .lab { font-size: 13px; font-weight: 600; }
+  .cal .link { fill: none; stroke-width: 2; opacity: .45; }
+  .cal .hit { fill: transparent; }
+  .cal .pt circle:not(.hit) { stroke: var(--surface-0); stroke-width: 2; }
+  .cal .pt:hover circle:not(.hit) { r: 7; }
+  .calfig .legend { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .88rem; margin-bottom: .3rem; }
+  .calfig .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: .4rem; vertical-align: -1px; }
+  .calfig figcaption { font-size: .88rem; color: var(--text-secondary); margin-top: .3rem; }
   body { margin: 0; background: var(--surface-0); color: var(--text-primary);
          font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
   /* Bulletin: serif for headings and headline figures, sans for controls and data */
@@ -145,6 +162,60 @@
 <tr><td>… in December</td><td class="n">71%</td></tr>
 <tr><td>… in January</td><td class="n">74%</td></tr>
 </table>
+<figure class="calfig">
+<div class="legend"><span><i style="background:var(--cal-1)"></i>Chance in a single week</span><span><i style="background:var(--cal-2)"></i>“At least” chance, within 2 weeks</span></div>
+<svg class="cal" viewBox="0 0 560 400" role="img" aria-labelledby="cal-t cal-d">
+<title id="cal-t">Calibration: forecast chance against how often it happened</title>
+<desc id="cal-d">Two series of dots close to the diagonal. Single-week chances sit near the line; the “at least” 2-week chance sits on or above it, meaning outcomes happened at least as often as stated.</desc>
+<line class="grid" x1="52" x2="542" y1="354.0" y2="354.0"/>
+<text class="tick" x="44" y="358.0" text-anchor="end">0%</text>
+<text class="tick" x="52.0" y="372" text-anchor="middle">0%</text>
+<line class="grid" x1="52" x2="542" y1="286.4" y2="286.4"/>
+<text class="tick" x="44" y="290.4" text-anchor="end">20%</text>
+<text class="tick" x="150.0" y="372" text-anchor="middle">20%</text>
+<line class="grid" x1="52" x2="542" y1="218.8" y2="218.8"/>
+<text class="tick" x="44" y="222.8" text-anchor="end">40%</text>
+<text class="tick" x="248.0" y="372" text-anchor="middle">40%</text>
+<line class="grid" x1="52" x2="542" y1="151.2" y2="151.2"/>
+<text class="tick" x="44" y="155.2" text-anchor="end">60%</text>
+<text class="tick" x="346.0" y="372" text-anchor="middle">60%</text>
+<line class="grid" x1="52" x2="542" y1="83.6" y2="83.6"/>
+<text class="tick" x="44" y="87.6" text-anchor="end">80%</text>
+<text class="tick" x="444.0" y="372" text-anchor="middle">80%</text>
+<line class="grid" x1="52" x2="542" y1="16.0" y2="16.0"/>
+<text class="tick" x="44" y="20.0" text-anchor="end">100%</text>
+<text class="tick" x="542.0" y="372" text-anchor="middle">100%</text>
+<line class="diag" x1="52" y1="354" x2="542" y2="16"/>
+<text class="note" x="355.8" y="168.1" transform="rotate(-36 355.8 168.1)">perfect calibration</text>
+<text class="axis" x="297.0" y="394" text-anchor="middle">What the outlook said</text>
+<text class="axis" transform="translate(13 185.0) rotate(-90)" text-anchor="middle">How often it happened</text>
+<polyline class="link" style="stroke:var(--cal-1)" points="57.5,352.7 87.2,332.3 122.9,313.3 195.2,272.8 294.9,189.9 395.1,97.4 485.1,50.1 534.4,22.7"/>
+<g class="pt"><circle class="hit" cx="57.5" cy="352.7" r="12"/><circle cx="57.5" cy="352.7" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 1%–5%: said 1% on average, happened 0% (73,529 cases)</title></g>
+<g class="pt"><circle class="hit" cx="87.2" cy="332.3" r="12"/><circle cx="87.2" cy="332.3" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 5%–10%: said 7% on average, happened 6% (2,810 cases)</title></g>
+<g class="pt"><circle class="hit" cx="122.9" cy="313.3" r="12"/><circle cx="122.9" cy="313.3" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 10%–20%: said 14% on average, happened 12% (2,702 cases)</title></g>
+<g class="pt"><circle class="hit" cx="195.2" cy="272.8" r="12"/><circle cx="195.2" cy="272.8" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 20%–40%: said 29% on average, happened 24% (3,598 cases)</title></g>
+<g class="pt"><circle class="hit" cx="294.9" cy="189.9" r="12"/><circle cx="294.9" cy="189.9" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 40%–60%: said 50% on average, happened 49% (2,596 cases)</title></g>
+<g class="pt"><circle class="hit" cx="395.1" cy="97.4" r="12"/><circle cx="395.1" cy="97.4" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 60%–80%: said 70% on average, happened 76% (2,597 cases)</title></g>
+<g class="pt"><circle class="hit" cx="485.1" cy="50.1" r="12"/><circle cx="485.1" cy="50.1" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 80%–95%: said 88% on average, happened 90% (3,066 cases)</title></g>
+<g class="pt"><circle class="hit" cx="534.4" cy="22.7" r="12"/><circle cx="534.4" cy="22.7" r="5" style="fill:var(--cal-1)"/><title>Chance in a single week, bin 95%–99%: said 98% on average, happened 98% (5,747 cases)</title></g>
+<polyline class="link" style="stroke:var(--cal-2)" points="57.6,352.3 87.4,325.8 122.5,303.9 194.5,255.8 295.0,147.0 396.5,67.9 486.2,26.9 534.5,18.3"/>
+<g class="pt"><circle class="hit" cx="57.6" cy="352.3" r="12"/><circle cx="57.6" cy="352.3" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 1%–5%: said 1% on average, happened 1% (16,872 cases)</title></g>
+<g class="pt"><circle class="hit" cx="87.4" cy="325.8" r="12"/><circle cx="87.4" cy="325.8" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 5%–10%: said 7% on average, happened 8% (719 cases)</title></g>
+<g class="pt"><circle class="hit" cx="122.5" cy="303.9" r="12"/><circle cx="122.5" cy="303.9" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 10%–20%: said 14% on average, happened 15% (627 cases)</title></g>
+<g class="pt"><circle class="hit" cx="194.5" cy="255.8" r="12"/><circle cx="194.5" cy="255.8" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 20%–40%: said 29% on average, happened 29% (878 cases)</title></g>
+<g class="pt"><circle class="hit" cx="295.0" cy="147.0" r="12"/><circle cx="295.0" cy="147.0" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 40%–60%: said 50% on average, happened 61% (622 cases)</title></g>
+<g class="pt"><circle class="hit" cx="396.5" cy="67.9" r="12"/><circle cx="396.5" cy="67.9" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 60%–80%: said 70% on average, happened 85% (586 cases)</title></g>
+<g class="pt"><circle class="hit" cx="486.2" cy="26.9" r="12"/><circle cx="486.2" cy="26.9" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 80%–95%: said 89% on average, happened 97% (683 cases)</title></g>
+<g class="pt"><circle class="hit" cx="534.5" cy="18.3" r="12"/><circle cx="534.5" cy="18.3" r="5" style="fill:var(--cal-2)"/><title>“At least” chance, within 2 weeks, bin 95%–99%: said 98% on average, happened 99% (1,453 cases)</title></g>
+<text class="lab" x="199.0" y="286.4" style="fill:var(--cal-1)">single week</text>
+<text class="lab" x="228.4" y="117.4" style="fill:var(--cal-2)">“at least”, 2 weeks</text>
+</svg>
+<figcaption>Dots on the diagonal mean “said 30%, happened 30% of the time”. Above it, things happened more often than stated, which is what “at least” promises. Backtest: 90 CDC forecast rounds, 2023-10-14 to 2026-11-21, all states, thresholds 75–95%. Most cases sit in the 1–5% bin (nothing much happening).</figcaption>
+<details><summary>Table</summary>
+<table><tr><th>Said (bin)</th><th class="n">Said, average</th><th class="n">Happened</th><th class="n">Cases</th></tr>
+<tr><th colspan="4">Chance in a single week</th></tr><tr><td>1%–5%</td><td class="n">1%</td><td class="n">0%</td><td class="n">73,529</td></tr><tr><td>5%–10%</td><td class="n">7%</td><td class="n">6%</td><td class="n">2,810</td></tr><tr><td>10%–20%</td><td class="n">14%</td><td class="n">12%</td><td class="n">2,702</td></tr><tr><td>20%–40%</td><td class="n">29%</td><td class="n">24%</td><td class="n">3,598</td></tr><tr><td>40%–60%</td><td class="n">50%</td><td class="n">49%</td><td class="n">2,596</td></tr><tr><td>60%–80%</td><td class="n">70%</td><td class="n">76%</td><td class="n">2,597</td></tr><tr><td>80%–95%</td><td class="n">88%</td><td class="n">90%</td><td class="n">3,066</td></tr><tr><td>95%–99%</td><td class="n">98%</td><td class="n">98%</td><td class="n">5,747</td></tr>
+<tr><th colspan="4">“At least” chance, within 2 weeks</th></tr><tr><td>1%–5%</td><td class="n">1%</td><td class="n">1%</td><td class="n">16,872</td></tr><tr><td>5%–10%</td><td class="n">7%</td><td class="n">8%</td><td class="n">719</td></tr><tr><td>10%–20%</td><td class="n">14%</td><td class="n">15%</td><td class="n">627</td></tr><tr><td>20%–40%</td><td class="n">29%</td><td class="n">29%</td><td class="n">878</td></tr><tr><td>40%–60%</td><td class="n">50%</td><td class="n">61%</td><td class="n">622</td></tr><tr><td>60%–80%</td><td class="n">70%</td><td class="n">85%</td><td class="n">586</td></tr><tr><td>80%–95%</td><td class="n">89%</td><td class="n">97%</td><td class="n">683</td></tr><tr><td>95%–99%</td><td class="n">98%</td><td class="n">99%</td><td class="n">1,453</td></tr></table></details>
+</figure>
 <p><strong>Not yet calibrated.</strong> The ranges are still too narrow around Christmas and New Year, above all in the record 2024–25 flu season, when CDC's flu forecasts themselves missed. Only three seasons can be backtested so far. Full reports, including what was tried and rejected: <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-calibration.md">calibration</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-seasonal.md">holiday calendar</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-holiday-bands.md">holiday ranges</a>, <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/backtest/2026-12-17-headline.md">headline wording</a>.</p>
 
 <h2>Known gaps</h2>

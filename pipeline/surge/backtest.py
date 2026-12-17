@@ -86,8 +86,13 @@ def _total_sigma_sql(t0: date) -> str:
     """
 
 
-def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES, seasonal_calendar: bool = True) -> dict:
-    """`con` holds `obs` (the store) and `fc` (forecasts). Returns the scored rows."""
+def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES, seasonal_calendar: bool = True,
+        viruses: tuple[str, ...] = ("flu",), first_round: date | None = None) -> dict:
+    """`con` holds `obs` (the store) and `fc` (forecasts). Returns the scored rows.
+
+    viruses=model.VIRUSES scores M2. Rows then also carry the independent
+    combination (p_ind, lo_ind, hi_ind, p10_ind, p90_ind); p/lo/hi stay the
+    'moving together' figures. first_round skips earlier rounds."""
     con.execute("CREATE OR REPLACE TEMP TABLE obs_all AS SELECT * FROM obs WHERE source = 'nhsn'")
     con.execute("ALTER TABLE obs RENAME TO obs_store")
     try:
@@ -103,6 +108,8 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
             if _in_gap(t0) or _in_gap(t0 - timedelta(days=7 * model.CAPACITY_LAG_WEEKS)):
                 skipped.append((ref.isoformat(), "inputs in voluntary-reporting gap"))
                 continue
+            if first_round and ref < first_round:
+                continue
             if ref > last_truth:
                 skipped.append((ref.isoformat(), "targets not yet matured"))
                 continue
@@ -111,7 +118,7 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
                 f"DATE '1900-01-01' AS issue_date, value, snapshot_id FROM obs_all WHERE target_week <= DATE '{t0}'"
             )
             sig = {r[0]: r[1:] for r in con.execute(_total_sigma_sql(t0)).fetchall()}
-            outlook = model.outlook(con, as_of=ref, seasonal_calendar=seasonal_calendar)
+            outlook = model.outlook(con, as_of=ref, seasonal_calendar=seasonal_calendar, viruses=viruses)
             for geo in states:
                 s = outlook.get(geo)
                 if not s or not s.weeks or s.occupancy_now is None or s.observed_week != t0:
@@ -120,6 +127,8 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
                 low_cov = s.reporting_share_matured is not None and s.reporting_share_matured < config.MIN_REPORTING_SHARE
                 p10, p50, p90 = s.band(0.1), s.band(0.5), s.band(0.9)
                 pe = {th: s.p_exceed(th) for th in THRESHOLDS}
+                pi = {th: s.p_exceed(th, independent=True) for th in THRESHOLDS}
+                p10i, p90i = s.band(0.1, independent=True), s.band(0.9, independent=True)
                 for i, wk in enumerate(s.weeks):
                     y = truth.get((geo, wk))
                     if y is None or wk > last_truth or _in_gap(wk):
@@ -132,11 +141,12 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
                                   "sigma": s.sigmas[i],
                                   "shift": s.seasonal_shift[i] if s.seasonal_shift else 0.0,
                                   "spread": s.seasonal_spread[i] if s.seasonal_spread else 0.0,
-                                  "pos0": seasonal.key(t0)[0], "pos": seasonal.key(wk)[0]})
+                                  "pos0": seasonal.key(t0)[0], "pos": seasonal.key(wk)[0],
+                                  "p10_ind": p10i[i], "p90_ind": p90i[i], "flags": tuple(s.flags)})
                     for th in THRESHOLDS:
                         base = 1 - _N.cdf((th - s.occupancy_now) / max(sd, model.SIGMA_FLOOR))
                         weekly.append({"geo": geo, "ref": ref, "season": season, "horizon": horizon, "thr": th,
-                                       "p": pe[th][i], "base": min(model.P_CEIL, max(model.P_FLOOR, base)),
+                                       "p": pe[th][i], "p_ind": pi[th][i], "base": min(model.P_CEIL, max(model.P_FLOOR, base)),
                                        "y": y > th, "low_coverage": low_cov})
                 for n in model.WINDOWS:
                     end = s.window_end(n)
@@ -147,8 +157,10 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
                         continue
                     for th in THRESHOLDS:
                         lo, hi = model.within_bounds([pe[th][i] for i in idx])
+                        lo_i, hi_i = model.within_bounds([pi[th][i] for i in idx])
                         windows.append({"geo": geo, "ref": ref, "season": season, "n": n, "thr": th,
-                                        "lo": lo, "hi": hi, "y": any(v > th for v in ys)})
+                                        "lo": lo, "hi": hi, "lo_ind": lo_i, "hi_ind": hi_i,
+                                        "y": any(v > th for v in ys)})
             log.info("backtest round %s: t0 %s, %d states", ref, t0, len(outlook))
     finally:
         con.execute("DROP VIEW IF EXISTS obs")
