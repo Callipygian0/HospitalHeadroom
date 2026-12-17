@@ -12,7 +12,8 @@ reason) when she has decided.
 | 2026-12-17 | GitHub Actions polling twice daily; raw snapshots as GitHub Releases | **Accepted** (Maria, 2026-12-17) | ADR 0001 §3 |
 | 2026-12-17 | Compute every ratio from counts; don't use NHSN's percentage columns (mixed 0–1 / 0–100 scales) | **Accepted** (Maria, 2026-12-17) | [Findings](findings/2026-12-17-phase0-data.md) |
 | 2026-12-17 | Weekly gate: our occupancy must match CDC's published figure within 0.5 pt | **Accepted** (Maria, 2026-12-17) | `validate.py`; passes for all states on first live run |
-| 2026-12-17 | Use beds from a week 2 weeks old as capacity: the newest week is under-reported by ~8–15% | Proposed | Findings, coverage table |
+| 2026-12-17 | Use beds from a week 2 weeks old as capacity: the newest week is under-reported by ~8–15% | **Accepted, amended** (Maria, 2026-12-17): stays the default; see next entry | Findings, coverage table |
+| 2026-12-17 | Opt-in "Experimental: latest data" switch: newest week's capacity scaled up for hospitals not yet reporting, with a clear accuracy warning. Each estimate is saved and later compared with the matured figure; the error record is published beside the switch | **Accepted** (Maria's proposal, 2026-12-17); to build | Uses the versioned store (entry 2) to score itself |
 | 2026-12-17 | Stage the preliminary NHSN release as a separate source (one week fresher) | Proposed | Findings |
 | 2026-12-17 | Forecasts treated as known from their Saturday reference date (conservative by a few days) | Proposed | `forecasts.py` docstring |
 | 2026-12-17 | M1 non-flu baseline: centred on today, with its own uncertainty (sd 2–3 pt over 1–3 weeks) | Proposed | `model.py`. **Rejected alternative:** holding it fixed made almost every state read "1%" and badly understated risk near thresholds (WA at 89% read 32% for >90%) |
