@@ -328,6 +328,45 @@ def scaled_capacity(beds: float | None, reporting: float | None, matured_reporti
     return beds * matured_reporting / reporting
 
 
+BIAS_LOOKBACK_DAYS = 364
+BIAS_MIN_ROUNDS = 8  # fewer matured past rounds than this: no correction
+BIAS_BOUNDS = (0.8, 1.5)
+TARGET_OF_SOURCE = {"flusight": "flu_admissions", "covidhub": "covid_admissions", "rsvhub": "rsv_admissions"}
+
+
+def bias_factors(con: duckdb.DuckDBPyConnection, as_of: date | None, source: str,
+                 obs_source: str = "nhsn") -> dict[int, float]:
+    """{horizon: final admissions / median forecast} for one hub, from the
+    past year's rounds known by `as_of` whose target weeks have since been
+    reported and matured (at least CAPACITY_LAG_WEEKS older than the newest
+    data). Pooled over states. Horizons with fewer than BIAS_MIN_ROUNDS
+    rounds get no correction (absent). Clamped to BIAS_BOUNDS."""
+    metric = TARGET_OF_SOURCE[source]
+    cond = f"AND issue_date <= DATE '{as_of.isoformat()}'" if as_of else ""
+    rows = con.execute(f"""
+        WITH a AS (
+            SELECT geo, target_week, value FROM ({store.as_of_sql(as_of, source=obs_source)})
+            WHERE metric = '{metric}' AND geo <> 'US'
+        ),
+        newest AS (SELECT max(target_week) AS t FROM a),
+        f AS (
+            SELECT geo, reference_date, target_week, horizon, value FROM fc
+            WHERE source = '{source}' AND quantile = 0.5 AND horizon >= 0 AND geo <> 'US' {cond}
+              AND reference_date > (SELECT max(reference_date) FROM fc WHERE source = '{source}' {cond})
+                                   - INTERVAL {BIAS_LOOKBACK_DAYS} DAY
+        )
+        SELECT horizon, sum(a.value), sum(f.value), count(DISTINCT reference_date)
+        FROM f JOIN a USING (geo, target_week), newest
+        WHERE f.target_week <= newest.t - INTERVAL {CAPACITY_LAG_WEEKS * 7} DAY
+        GROUP BY horizon
+    """).fetchall()
+    return {
+        h: min(max(act / fc, BIAS_BOUNDS[0]), BIAS_BOUNDS[1])
+        for h, act, fc, n in rows
+        if fc and n >= BIAS_MIN_ROUNDS
+    }
+
+
 def _load_fc(con, as_of, source) -> tuple[dict[str, dict[date, list[tuple[float, float]]]], date | None]:
     rows = con.execute(
         f"SELECT geo, reference_date, target_week, quantile, value FROM ({forecasts.as_of_sql(as_of, source)}) "
@@ -346,6 +385,7 @@ def outlook(
     experimental: bool = False,
     seasonal_calendar: bool = True,
     viruses: tuple[str, ...] = ("flu",),
+    bias_correct: bool = False,
 ) -> dict[str, StateOutlook]:
     """Build the flu outlook for every state. `con` must hold tables obs and fc.
 
@@ -365,7 +405,11 @@ def outlook(
     cautious headline: occupancy_quantiles) and independent (the lower end:
     occupancy_quantiles_independent). A virus whose census is missing stays in
     the baseline; one whose forecast is missing is held at today's share and
-    flagged."""
+    flagged.
+
+    bias_correct=True scales each virus's forecast quantiles by its own
+    track record (bias_factors), learned only from rounds known by as_of.
+    Experimental: see docs/backtest/2026-12-17-bias.md."""
     if viruses not in BASELINES:
         raise ValueError(f"viruses must be one of {list(BASELINES)}")
     baseline = BASELINES[viruses]
@@ -376,11 +420,21 @@ def outlook(
     sig_nat = sig.get("US", [0.02, 0.025, 0.025])
     cal = seasonal.load_series(con, as_of) if seasonal_calendar else None
 
+    obs_src = "nhsn_prelim" if experimental else "nhsn"
+    hub_for = {h.target.removesuffix("_admissions"): h.source for h in forecasts.HUBS} | {"flu": source}
     fc, ref_date = _load_fc(con, as_of, source)
-    other_fc = {}
+    other_fc, other_ref = {}, {}
     if len(viruses) > 1:
-        hub_for = {h.target.removesuffix("_admissions"): h.source for h in forecasts.HUBS}
-        other_fc = {v: _load_fc(con, as_of, hub_for[v])[0] for v in viruses if v != "flu"}
+        for v in viruses:
+            if v != "flu":
+                other_fc[v], other_ref[v] = _load_fc(con, as_of, hub_for[v])
+        los_v = los_by_virus(con, as_of, obs_src)
+    bias = {v: (bias_factors(con, as_of, hub_for[v], obs_src) if bias_correct else {}) for v in viruses}
+
+    def scale(v: str, ref: date | None, wk: date) -> float:
+        if not ref:
+            return 1.0
+        return bias[v].get((wk - ref).days // 7, 1.0)
         los_v = los_by_virus(con, as_of, "nhsn_prelim" if experimental else "nhsn")
 
     out: dict[str, StateOutlook] = {}
@@ -435,11 +489,13 @@ def outlook(
                 so.weeks.append(wk)
                 so.levels = [q for q, _ in qs]
                 base = so.non_flu_share + sh.mean
-                parts = [[so.los_weeks * v / so.capacity_beds for _, v in qs]]
+                b = scale("flu", ref_date, wk)
+                parts = [[so.los_weeks * b * v / so.capacity_beds for _, v in qs]]
                 for v in others:
                     oq = other_fc[v].get(geo, {}).get(wk)
                     if oq and [q for q, _ in oq] == so.levels:
-                        parts.append([so.los_by_virus[v] * x / so.capacity_beds for _, x in oq])
+                        b = scale(v, other_ref.get(v), wk)
+                        parts.append([so.los_by_virus[v] * b * x / so.capacity_beds for _, x in oq])
                     else:  # no forecast for this week: hold today's share
                         if f"{v}_forecast_missing" not in so.flags:
                             so.flags.append(f"{v}_forecast_missing")

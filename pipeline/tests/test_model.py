@@ -205,3 +205,23 @@ def test_m2_outlook_adds_covid_forecast_and_flags_missing_rsv():
     assert m2.band(0.95)[0] > m1.band(0.95)[0]
     assert len(m2.occupancy_quantiles_independent) == len(m2.weeks)
     assert m2.band(0.95, independent=True)[0] < m2.band(0.95)[0]  # independent: narrower
+
+
+def test_bias_factors_learn_only_from_matured_past_rounds():
+    con = store.connect(empty=True)
+    forecasts.load_into(con, path=__import__("pathlib").Path("/nonexistent"))
+    t_last = date(2026, 12, 5)
+    obs, fc = [], []
+    for i in range(30):
+        wk = t_last - timedelta(days=7 * i)
+        obs.append(("nhsn", "flu_admissions", "ZZ", wk, t_last + timedelta(days=6), 120.0, "s"))
+    for i in range(12):  # weekly rounds, each forecasting 100 (truth: 120)
+        ref = t_last - timedelta(days=7 * (i + 3))
+        for h in range(4):
+            fc.append(("flusight", "flu_admissions", "ZZ", ref, h, ref + timedelta(days=7 * h), 0.5, 100.0, ref, "x"))
+    con.executemany("INSERT INTO obs VALUES (?, ?, ?, ?, ?, ?, ?)", obs)
+    con.executemany(f"INSERT INTO fc VALUES ({', '.join('?' * 10)})", fc)
+    f = model.bias_factors(con, None, "flusight")
+    assert f[0] == pytest.approx(1.2)
+    # too few matured rounds known by an earlier date: no correction
+    assert model.bias_factors(con, t_last - timedelta(days=7 * 12), "flusight") == {}
