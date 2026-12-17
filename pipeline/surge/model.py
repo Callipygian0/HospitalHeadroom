@@ -1,0 +1,258 @@
+"""Flu-only outlook (milestone M1): beds-occupied projection and exceedance.
+
+For each state, as of a date:
+
+1. Length of stay (Little's law). Over the last 8 weeks,
+       L_raw = sum(flu inpatients, weekly mean) / sum(flu admissions, weekly total)
+   which is the mean stay in *weeks*. Small states are pulled towards the
+   national figure:  L = (A * L_raw + K * L_nat) / (A + K),  A = 8-week admissions.
+
+2. Projection. CDC's ensemble gives quantiles of weekly flu admissions. Beds
+   occupied by flu ≈ L × admissions (a monotone map, so quantiles carry over).
+       occupancy_q = non_flu_share + L × admissions_q / beds
+   where non_flu_share is the current share of beds occupied by everything
+   except flu, and beds is staffed capacity from a *matured* week (the newest
+   week is under-reported; see docs/findings/2026-12-17-phase0-data.md).
+
+   The non-flu share is centred on today's value (no trend: a stated M1
+   simplification) but is NOT treated as fixed: it moves by 2-3 percentage
+   points over 1-3 weeks, as much as flu's entire share of beds. Its k-week
+   change is modelled as Normal(0, sigma_k), with sigma_k the state's own
+   historical standard deviation of k-week changes (last 2 years, voluntary-
+   reporting gap excluded), assumed independent of the flu forecast error.
+
+3. Exceedance. For a threshold θ, P_h = P(occupancy at week h > θ), read off the
+   interpolated quantiles. The chance of crossing *within* N weeks is bounded
+   without any assumption about how weeks are linked:
+       max_h P_h  <=  P(within N)  <=  min(1, sum_h P_h)
+   The lower bound (equal to "forecast errors move together across weeks",
+   close to reality) is the headline; the upper bound is shown as the range.
+
+Probabilities beyond the ensemble's outermost quantiles (1% and 99%) are
+reported as 0.01 / 0.99 and should be displayed as "<1%" / ">99%".
+"""
+
+from __future__ import annotations
+
+import bisect
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from statistics import NormalDist
+
+import duckdb
+
+from . import config, forecasts, store
+
+LOS_WINDOW_WEEKS = 8
+LOS_SHRINK_K = 400.0  # admissions; pseudo-count pulling small states to national LoS
+LOS_BOUNDS_WEEKS = (2 / 7, 14 / 7)  # clamp to 2–14 days
+CAPACITY_LAG_WEEKS = 2  # use beds from a week old enough to be near-fully reported
+DEFAULT_THRESHOLDS = (0.80, 0.85, 0.90, 0.95)
+SIGMA_LOOKBACK_WEEKS = 104
+SIGMA_FLOOR = 0.005  # never claim the baseline is steadier than half a point
+N_NODES = 41
+_NODES = [NormalDist().inv_cdf((i + 0.5) / N_NODES) for i in range(N_NODES)]
+WINDOWS = (1, 2, 3)
+P_FLOOR, P_CEIL = 0.01, 0.99
+
+
+# ---------------------------------------------------------------- pure maths
+
+
+def exceedance(levels: list[float], values: list[float], x: float) -> float:
+    """P(X > x) from quantiles (levels ascending), linear between quantiles."""
+    vals = list(values)
+    for i in range(1, len(vals)):  # enforce monotone (ensembles occasionally tie)
+        vals[i] = max(vals[i], vals[i - 1])
+    if x < vals[0]:
+        return 1 - levels[0]
+    if x >= vals[-1]:
+        return 1 - levels[-1]
+    i = bisect.bisect_right(vals, x) - 1  # vals[i] <= x < vals[i+1]
+    lo_v, hi_v = vals[i], vals[i + 1]
+    frac = 0.0 if hi_v == lo_v else (x - lo_v) / (hi_v - lo_v)
+    cdf = levels[i] + frac * (levels[i + 1] - levels[i])
+    return 1 - cdf
+
+
+def mixture_exceedance(levels: list[float], values: list[float], sigma: float, x: float) -> float:
+    """P(F + Z > x), F given by quantiles, Z ~ Normal(0, sigma) independent."""
+    if sigma <= 0:
+        return exceedance(levels, values, x)
+    return sum(exceedance(levels, values, x - sigma * z) for z in _NODES) / N_NODES
+
+
+def within_bounds(ps: list[float]) -> tuple[float, float] | None:
+    """Bounds on P(cross at any of these weeks) from per-week probabilities."""
+    if not ps:
+        return None
+    return max(ps), min(1.0, sum(ps))
+
+
+def shrunk_los(adm: float, los_raw: float | None, los_nat: float) -> float:
+    if los_raw is None or adm <= 0:
+        los = los_nat
+    else:
+        los = (adm * los_raw + LOS_SHRINK_K * los_nat) / (adm + LOS_SHRINK_K)
+    return min(max(los, LOS_BOUNDS_WEEKS[0]), LOS_BOUNDS_WEEKS[1])
+
+
+# ---------------------------------------------------------------- data access
+
+
+@dataclass
+class StateOutlook:
+    geo: str
+    observed_week: date
+    occupancy_now: float | None
+    flu_share_now: float | None
+    non_flu_share: float | None
+    capacity_beds: float | None
+    los_weeks: float
+    reporting_share: float | None
+    # coverage of the week used for capacity: late reports have mostly arrived,
+    # so this, not the newest week's, decides the low-coverage flag
+    reporting_share_matured: float | None = None
+    reference_date: date | None = None
+    weeks: list[date] = field(default_factory=list)
+    levels: list[float] = field(default_factory=list)
+    occupancy_quantiles: list[list[float]] = field(default_factory=list)  # [week][level], flu uncertainty only
+    sigmas: list[float] = field(default_factory=list)  # [week], non-flu baseline uncertainty
+    flags: list[str] = field(default_factory=list)
+
+    def p_exceed(self, threshold: float) -> list[float]:
+        return [
+            min(P_CEIL, max(P_FLOOR, mixture_exceedance(self.levels, q, sd, threshold)))
+            for q, sd in zip(self.occupancy_quantiles, self.sigmas)
+        ]
+
+    def within(self, threshold: float, n_weeks: int) -> tuple[float, float] | None:
+        horizon_end = self.observed_week + timedelta(days=7 * n_weeks)
+        ps = [p for w, p in zip(self.weeks, self.p_exceed(threshold)) if w <= horizon_end]
+        return within_bounds(ps)
+
+    def band(self, level: float) -> list[float]:
+        """Occupancy quantile at `level` per week, including baseline uncertainty."""
+        out = []
+        for q, sd in zip(self.occupancy_quantiles, self.sigmas):
+            lo, hi = q[0] - 6 * sd - 0.01, q[-1] + 6 * sd + 0.01
+            for _ in range(40):  # bisection on P(X > x) = 1 - level
+                mid = (lo + hi) / 2
+                if mixture_exceedance(self.levels, q, sd, mid) > 1 - level:
+                    lo = mid
+                else:
+                    hi = mid
+            out.append((lo + hi) / 2)
+        return out
+
+
+def _inputs_sql(as_of: date | None) -> str:
+    return f"""
+    WITH known AS ({store.as_of_sql(as_of, source='nhsn')}),
+    w AS (
+        SELECT geo, target_week,
+            max(value) FILTER (metric = 'inpatient_beds')                 AS beds,
+            max(value) FILTER (metric = 'inpatient_beds_occupied')        AS occ,
+            max(value) FILTER (metric = 'flu_inpatients')                 AS flu_pts,
+            max(value) FILTER (metric = 'flu_admissions')                 AS flu_adm,
+            max(value) FILTER (metric = 'share_hospitals_reporting_beds') AS reporting
+        FROM known GROUP BY ALL
+    ),
+    t0 AS (SELECT geo, max(target_week) AS t0 FROM w WHERE occ IS NOT NULL AND beds > 0 GROUP BY geo),
+    los AS (
+        SELECT w.geo, sum(flu_pts) AS pts, sum(flu_adm) AS adm
+        FROM w JOIN t0 USING (geo)
+        WHERE w.target_week > t0.t0 - INTERVAL {LOS_WINDOW_WEEKS * 7} DAY AND flu_pts IS NOT NULL AND flu_adm IS NOT NULL
+        GROUP BY w.geo
+    )
+    SELECT t0.geo, t0.t0, now.beds, now.occ, now.flu_pts, now.reporting,
+           cap.beds AS cap_beds, los.pts, los.adm, cap.reporting AS cap_reporting
+    FROM t0
+    JOIN w now ON now.geo = t0.geo AND now.target_week = t0.t0
+    LEFT JOIN w cap ON cap.geo = t0.geo AND cap.target_week = t0.t0 - INTERVAL {CAPACITY_LAG_WEEKS * 7} DAY
+    LEFT JOIN los ON los.geo = t0.geo
+    ORDER BY t0.geo
+    """
+
+
+def _sigma_sql(as_of: date | None) -> str:
+    """Per-state sd of k-week changes in the non-flu share, k = 1..3."""
+    return f"""
+    WITH known AS ({store.as_of_sql(as_of, source='nhsn')}),
+    w AS (
+        SELECT geo, target_week AS wk,
+            (max(value) FILTER (metric = 'inpatient_beds_occupied')
+             - coalesce(max(value) FILTER (metric = 'flu_inpatients'), 0))
+            / nullif(max(value) FILTER (metric = 'inpatient_beds'), 0) AS nf
+        FROM known GROUP BY ALL
+    ),
+    d AS (
+        SELECT geo, wk,
+            lead(nf, 1) OVER g - nf AS d1, lead(nf, 2) OVER g - nf AS d2, lead(nf, 3) OVER g - nf AS d3,
+            max(wk) OVER (PARTITION BY geo) AS last_wk
+        FROM w WINDOW g AS (PARTITION BY geo ORDER BY wk)
+    )
+    SELECT geo, stddev(d1), stddev(d2), stddev(d3) FROM d
+    WHERE wk > last_wk - INTERVAL {SIGMA_LOOKBACK_WEEKS * 7} DAY
+      -- changes must end before the newest {CAPACITY_LAG_WEEKS} (under-reported) weeks
+      AND wk + INTERVAL 21 DAY <= last_wk - INTERVAL {CAPACITY_LAG_WEEKS * 7} DAY
+      AND NOT (wk BETWEEN DATE '{config.VOLUNTARY_GAP[0]}' - INTERVAL 21 DAY AND DATE '{config.VOLUNTARY_GAP[1]}')
+    GROUP BY geo
+    """
+
+
+def outlook(con: duckdb.DuckDBPyConnection, as_of: date | None = None, source: str = "flusight") -> dict[str, StateOutlook]:
+    """Build the flu outlook for every state. `con` must hold tables obs and fc."""
+    rows = con.execute(_inputs_sql(as_of)).fetchall()
+    nat = next((r for r in rows if r[0] == "US"), None)
+    los_nat = (nat[7] / nat[8]) if nat and nat[8] else 0.7  # ~5 days if even national is missing
+    sig = {r[0]: [x or 0.0 for x in r[1:]] for r in con.execute(_sigma_sql(as_of)).fetchall()}
+    sig_nat = sig.get("US", [0.02, 0.025, 0.025])
+
+    fc_rows = con.execute(
+        f"SELECT geo, reference_date, target_week, quantile, value FROM ({forecasts.as_of_sql(as_of, source)}) "
+        "ORDER BY geo, target_week, quantile"
+    ).fetchall()
+    fc: dict[str, dict[date, list[tuple[float, float]]]] = {}
+    ref_date = fc_rows[0][1] if fc_rows else None
+    for geo, _, wk, q, v in fc_rows:
+        fc.setdefault(geo, {}).setdefault(wk, []).append((q, v))
+
+    out: dict[str, StateOutlook] = {}
+    for geo, t0, beds, occ, flu_pts, reporting, cap_beds, pts, adm, cap_reporting in rows:
+        los_raw = (pts / adm) if adm else None
+        so = StateOutlook(
+            geo=geo,
+            observed_week=t0,
+            occupancy_now=occ / beds if beds else None,
+            flu_share_now=(flu_pts / beds) if (beds and flu_pts is not None) else None,
+            non_flu_share=((occ - (flu_pts or 0)) / beds) if beds else None,
+            capacity_beds=cap_beds or beds,
+            los_weeks=shrunk_los(adm or 0, los_raw, los_nat),
+            reporting_share=reporting,
+            reporting_share_matured=cap_reporting,
+        )
+        if cap_beds is None:
+            so.flags.append("capacity_from_latest_week")
+        if flu_pts is None:
+            so.flags.append("flu_census_missing")
+        weeks = {wk: qs for wk, qs in fc.get(geo, {}).items() if wk > t0}
+        if not weeks or so.non_flu_share is None or not so.capacity_beds:
+            so.flags.append("no_forecast")
+        else:
+            so.reference_date = ref_date
+            state_sig = sig.get(geo)
+            if state_sig is None or not all(state_sig):
+                so.flags.append("baseline_variability_from_national")
+                state_sig = sig_nat
+            for wk in sorted(weeks):
+                qs = weeks[wk]
+                k = min(max((wk - t0).days // 7, 1), 3)
+                so.sigmas.append(max(SIGMA_FLOOR, state_sig[k - 1]))
+                so.weeks.append(wk)
+                so.levels = [q for q, _ in qs]
+                so.occupancy_quantiles.append(
+                    [so.non_flu_share + so.los_weeks * v / so.capacity_beds for _, v in qs]
+                )
+        out[geo] = so
+    return out

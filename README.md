@@ -1,2 +1,47 @@
 # HospitalHeadroom
-Hospital bed pressure monitoring
+
+Hospital bed pressure monitoring.
+
+*Will US hospitals run out of room, and will your plan kick in in time?*
+
+An open tool that turns CDC's official forecasts into beds-occupied projections, threshold probabilities and testable trigger decisions.
+
+> **Experimental. Not official guidance. Not for clinical or operational use without local judgement.**
+
+- **Outlook** — per state, the chance beds pass a user-chosen threshold within 1–3 weeks (flu first; COVID-19 and RSV next).
+- **Trigger Designer** — write surge-plan rules on official CDC signals and backtest them on data *as it was known at the time*.
+- **Countdown** — live probability each plan fires in the next 1–3 weeks.
+
+Headroom makes no admissions forecasts of its own: it builds on CDC's official FluSight, CovidHub and RSV ensembles.
+
+Built only from free, public US data. No accounts, no server, no money.
+
+## Layout
+
+```
+pipeline/   Python pipeline: fetch → snapshot → stage → validate → model → publish
+site/       Static front end (GitHub Pages)
+data/       LATEST.json manifest only; raw snapshots live in GitHub Releases
+docs/       Methods, decision log, ADRs (docs/adr/), data findings (docs/findings/)
+```
+
+## Running the pipeline
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run pytest -q              # tests, offline
+uv run surge check            # has any source changed since the last snapshot?
+uv run surge run --force      # snapshot -> stage -> validate -> publish (data/marts/)
+uv run surge publish --as-of 2025-01-15 --out /tmp/then   # the site as it would have looked then
+uv run surge rebuild          # replay every raw snapshot into a fresh store
+```
+
+In production this runs on a schedule via `.github/workflows/pipeline.yml`.
+
+See [docs/adr/0001-data-orchestration.md](docs/adr/0001-data-orchestration.md) for the data architecture.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).

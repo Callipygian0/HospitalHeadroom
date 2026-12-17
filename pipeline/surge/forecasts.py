@@ -1,0 +1,171 @@
+"""CDC forecast hub ensembles: fetch, keep raw, stage as versioned quantiles.
+
+forecasts.parquet columns:
+    source          'flusight'
+    target          'flu_admissions'
+    geo             postal code or 'US'
+    reference_date  hub round (Saturday)
+    horizon         0..3
+    target_week     week-ending date forecast
+    quantile        0.01..0.99
+    value           admissions
+    issue_date      when the forecast is treated as known (= reference_date; see below)
+    sha256          of the raw file it came from
+
+Issue date: ensembles are published mid-week, a few days *before* their
+Saturday reference date. Treating them as known only from the reference date
+is a day or two conservative, which can only make backtests look worse, never
+leak the future.
+
+Forecasts are not revised after publication, so "as of t" is simply the latest
+reference date with issue_date <= t.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import logging
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+
+import duckdb
+import httpx
+
+from . import config
+from .sources import client
+
+log = logging.getLogger(__name__)
+
+SCHEMA = """
+    source VARCHAR, target VARCHAR, geo VARCHAR, reference_date DATE, horizon INTEGER,
+    target_week DATE, quantile DOUBLE, value DOUBLE, issue_date DATE, sha256 VARCHAR
+"""
+
+
+@dataclass(frozen=True)
+class Hub:
+    source: str
+    base_url: str
+    model: str
+    hub_target: str
+    target: str
+    first_reference_date: date  # first round in the live hub repo; earlier seasons are in hubverse archives
+
+    def url(self, ref: date) -> str:
+        return f"{self.base_url}/model-output/{self.model}/{ref.isoformat()}-{self.model}.csv"
+
+
+HUBS = (
+    Hub(
+        source="flusight",
+        base_url="https://raw.githubusercontent.com/cdcepi/FluSight-forecast-hub/main",
+        model="FluSight-ensemble",
+        hub_target="wk inc flu hosp",
+        target="flu_admissions",
+        first_reference_date=date(2023, 10, 14),
+    ),
+)
+
+
+def saturdays(start: date, end: date) -> list[date]:
+    d = start + timedelta(days=(5 - start.weekday()) % 7)
+    out = []
+    while d <= end:
+        out.append(d)
+        d += timedelta(days=7)
+    return out
+
+
+def parse(hub: Hub, body: bytes, sha: str) -> list[tuple]:
+    rows = []
+    for r in csv.DictReader(io.StringIO(body.decode("utf-8"))):
+        if r["target"] != hub.hub_target or r["output_type"] != "quantile":
+            continue
+        geo = config.FIPS_TO_ABBR.get(r["location"])
+        if geo is None:
+            continue
+        ref = date.fromisoformat(r["reference_date"])
+        rows.append(
+            (
+                hub.source,
+                hub.target,
+                geo,
+                ref,
+                int(r["horizon"]),
+                date.fromisoformat(r["target_end_date"]),
+                float(r["output_type_id"]),
+                float(r["value"]),
+                ref,
+                sha,
+            )
+        )
+    return rows
+
+
+def connect(path: Path | None = None) -> duckdb.DuckDBPyConnection:
+    path = path or config.FORECASTS
+    con = duckdb.connect()
+    load_into(con, path)
+    return con
+
+
+def load_into(con: duckdb.DuckDBPyConnection, path: Path | None = None) -> None:
+    path = path or config.FORECASTS
+    con.execute(f"CREATE TABLE IF NOT EXISTS fc ({SCHEMA})")
+    if path.exists():
+        con.execute("INSERT INTO fc SELECT * FROM read_parquet(?)", [str(path)])
+
+
+def save(con: duckdb.DuckDBPyConnection, path: Path | None = None) -> None:
+    path = path or config.FORECASTS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".parquet.tmp")
+    con.execute(
+        f"COPY (SELECT * FROM fc ORDER BY source, reference_date, geo, horizon, quantile) TO '{tmp}' (FORMAT PARQUET, COMPRESSION ZSTD)"
+    )
+    tmp.replace(path)
+
+
+def update(con: duckdb.DuckDBPyConnection, today: date, http: httpx.Client | None = None) -> int:
+    """Fetch every hub round not yet stored, up to today. Returns rounds added."""
+    added = 0
+    own = http is None
+    http = http or client()
+    try:
+        for hub in HUBS:
+            have = {
+                r[0] for r in con.execute("SELECT DISTINCT reference_date FROM fc WHERE source = ?", [hub.source]).fetchall()
+            }
+            # Off-season rounds 404; only re-ask for dates after the newest round we hold.
+            newest = max(have, default=hub.first_reference_date - timedelta(days=7))
+            for ref in saturdays(newest + timedelta(days=1), today + timedelta(days=7)):
+                resp = http.get(hub.url(ref))
+                if resp.status_code == 404:
+                    continue
+                resp.raise_for_status()
+                sha = hashlib.sha256(resp.content).hexdigest()
+                raw = config.RAW / "hubs" / hub.source / f"{ref.isoformat()}.csv"
+                raw.parent.mkdir(parents=True, exist_ok=True)
+                raw.write_bytes(resp.content)
+                rows = parse(hub, resp.content, sha)
+                if rows:
+                    con.executemany(f"INSERT INTO fc VALUES ({', '.join('?' * 10)})", rows)
+                    added += 1
+                    log.info("%s %s: %d quantile rows", hub.source, ref, len(rows))
+    finally:
+        if own:
+            http.close()
+    return added
+
+
+def as_of_sql(as_of: date | None, source: str) -> str:
+    """The latest round known at end of day `as_of`."""
+    cond = f"AND issue_date <= DATE '{as_of.isoformat()}'" if as_of else ""
+    return f"""
+        SELECT * FROM fc WHERE source = '{source}' AND reference_date = (
+            SELECT max(reference_date) FROM fc WHERE source = '{source}' {cond}
+        )
+    """

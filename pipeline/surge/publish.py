@@ -1,0 +1,177 @@
+"""Build site-ready marts from the store, as of a given date.
+
+marts/
+    current.json         latest week per state, for the map
+    states/<XX>.json     weekly history per state, for the detail panel
+
+Because marts are built from store.as_of_sql(as_of), the same function can
+rebuild the site exactly as it would have looked on any past date.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import duckdb
+
+from . import config, model, store
+
+DISCLAIMER = "Experimental. Not official guidance. Not for clinical or operational use without local judgement."
+
+WIDE_SQL = """
+    SELECT geo, target_week,
+        max(value) FILTER (metric = 'inpatient_beds')                 AS beds,
+        max(value) FILTER (metric = 'inpatient_beds_occupied')        AS beds_occ,
+        max(value) FILTER (metric = 'icu_beds')                       AS icu,
+        max(value) FILTER (metric = 'icu_beds_occupied')              AS icu_occ,
+        max(value) FILTER (metric = 'covid_inpatients')               AS covid_pts,
+        max(value) FILTER (metric = 'flu_inpatients')                 AS flu_pts,
+        max(value) FILTER (metric = 'rsv_inpatients')                 AS rsv_pts,
+        max(value) FILTER (metric = 'covid_admissions')               AS covid_adm,
+        max(value) FILTER (metric = 'flu_admissions')                 AS flu_adm,
+        max(value) FILTER (metric = 'rsv_admissions')                 AS rsv_adm,
+        max(value) FILTER (metric = 'share_hospitals_reporting_beds') AS reporting
+    FROM known GROUP BY geo, target_week
+"""
+
+DERIVED_SQL = f"""
+    WITH w AS ({WIDE_SQL}),
+    d AS (
+        SELECT *,
+            beds_occ / nullif(beds, 0)                                   AS occupancy,
+            icu_occ / nullif(icu, 0)                                     AS icu_occupancy,
+            -- RSV reporting is patchy before mandatory NHSN reporting (Nov 2024):
+            -- treat missing as 0 in the sum, but flag it rather than hide it.
+            coalesce(covid_pts, 0) + coalesce(flu_pts, 0) + coalesce(rsv_pts, 0) AS resp_pts,
+            coalesce(covid_adm, 0) + coalesce(flu_adm, 0) + coalesce(rsv_adm, 0) AS resp_adm,
+            rsv_pts IS NULL AS rsv_missing
+        FROM w
+    )
+    SELECT *,
+        resp_pts / nullif(beds_occ, 0) AS resp_share,
+        resp_adm / nullif(lag(resp_adm) OVER (PARTITION BY geo ORDER BY target_week), 0) - 1 AS resp_adm_wow
+    FROM d
+"""
+
+
+def _flags(row: dict) -> list[str]:
+    flags = []
+    lo, hi = config.VOLUNTARY_GAP
+    if lo <= row["target_week"] <= hi:
+        flags.append("voluntary_reporting_period")
+    if row["reporting"] is not None and row["reporting"] < config.MIN_REPORTING_SHARE:
+        flags.append("low_reporting_coverage")
+    if row["rsv_missing"]:
+        flags.append("rsv_not_reported")
+    return flags
+
+
+def _r(x, nd=4):
+    return None if x is None else round(x, nd)
+
+
+def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date | None = None, meta: dict | None = None) -> Path:
+    out = out or config.MARTS
+    con.execute(f"CREATE OR REPLACE TEMP VIEW known AS {store.as_of_sql(as_of, source='nhsn')}")
+    cur = con.execute(f"SELECT * FROM ({DERIVED_SQL}) ORDER BY geo, target_week")
+    cols = [c[0] for c in cur.description]
+    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    tmp = out.with_name(out.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    (tmp / "states").mkdir(parents=True)
+
+    by_geo: dict[str, list[dict]] = {}
+    for r in rows:
+        by_geo.setdefault(r["geo"], []).append(r)
+
+    current = {}
+    for geo, hist in by_geo.items():
+        series = {
+            "weeks": [h["target_week"].isoformat() for h in hist],
+            "occupancy": [_r(h["occupancy"]) for h in hist],
+            "icu_occupancy": [_r(h["icu_occupancy"]) for h in hist],
+            "resp_share": [_r(h["resp_share"]) for h in hist],
+            "covid_inpatients": [_r(h["covid_pts"], 1) for h in hist],
+            "flu_inpatients": [_r(h["flu_pts"], 1) for h in hist],
+            "rsv_inpatients": [_r(h["rsv_pts"], 1) for h in hist],
+            "resp_admissions": [_r(h["resp_adm"], 0) for h in hist],
+            "reporting_share": [_r(h["reporting"], 3) for h in hist],
+            "flags": [_flags(h) for h in hist],
+        }
+        (tmp / "states" / f"{geo}.json").write_text(json.dumps({"geo": geo, **series}, separators=(",", ":")))
+        last = hist[-1]
+        current[geo] = {
+            "week": last["target_week"].isoformat(),
+            "occupancy": _r(last["occupancy"]),
+            "icu_occupancy": _r(last["icu_occupancy"]),
+            "resp_share": _r(last["resp_share"]),
+            "resp_admissions": _r(last["resp_adm"], 0),
+            "resp_admissions_wow": _r(last["resp_adm_wow"]),
+            "reporting_share": _r(last["reporting"], 3),
+            "flags": _flags(last),
+        }
+
+    doc = {
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "as_of": as_of.isoformat() if as_of else None,
+        "latest_week": max((v["week"] for v in current.values()), default=None),
+        "disclaimer": DISCLAIMER,
+        **(meta or {}),
+        "states": current,
+    }
+    (tmp / "current.json").write_text(json.dumps(doc, indent=1))
+    if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'fc'").fetchone()[0]:
+        (tmp / "outlook.json").write_text(json.dumps(outlook_doc(con, as_of), separators=(",", ":")))
+    shutil.rmtree(out, ignore_errors=True)
+    tmp.rename(out)
+    return out
+
+
+THRESHOLD_GRID = [round(0.60 + 0.01 * i, 2) for i in range(41)]  # 60%..100%
+
+
+def outlook_doc(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict:
+    """Flu-only outlook (M1). Per-week exceedance on a threshold grid, so the
+    browser can apply any user threshold and the within-N-weeks bounds
+    (max of per-week P .. min(1, sum)) without re-running the model."""
+    states = {}
+    ref = None
+    for geo, s in model.outlook(con, as_of).items():
+        ref = ref or s.reference_date
+        entry = {
+            "observed_week": s.observed_week.isoformat(),
+            "occupancy_now": _r(s.occupancy_now),
+            "flu_share_now": _r(s.flu_share_now),
+            "los_days": _r(s.los_weeks * 7, 2),
+            "capacity_beds": _r(s.capacity_beds, 0),
+            "reporting_share": _r(s.reporting_share, 3),
+            "reporting_share_matured": _r(s.reporting_share_matured, 3),
+            "low_coverage": s.reporting_share_matured is not None
+            and s.reporting_share_matured < config.MIN_REPORTING_SHARE,
+            "flags": s.flags,
+        }
+        if s.weeks:
+            entry |= {
+                "weeks": [w.isoformat() for w in s.weeks],
+                "p10": [_r(x) for x in s.band(0.1)],
+                "p50": [_r(x) for x in s.band(0.5)],
+                "p90": [_r(x) for x in s.band(0.9)],
+                "exceed": [[_r(p, 3) for p in s.p_exceed(t)] for t in THRESHOLD_GRID],  # [threshold][week]
+            }
+        states[geo] = entry
+    return {
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "as_of": as_of.isoformat() if as_of else None,
+        "model": "flu-only M1",
+        "calibrated": False,
+        "forecast_source": "CDC FluSight ensemble",
+        "forecast_reference_date": ref.isoformat() if ref else None,
+        "thresholds": THRESHOLD_GRID,
+        "probability_floor_ceiling": [model.P_FLOOR, model.P_CEIL],
+        "disclaimer": DISCLAIMER,
+        "states": states,
+    }
