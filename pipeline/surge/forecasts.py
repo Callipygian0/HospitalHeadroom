@@ -1,8 +1,8 @@
 """CDC forecast hub ensembles: fetch, keep raw, stage as versioned quantiles.
 
 forecasts.parquet columns:
-    source          'flusight'
-    target          'flu_admissions'
+    source          'flusight' | 'covidhub' | 'rsvhub'
+    target          'flu_admissions' | 'covid_admissions' | 'rsv_admissions'
     geo             postal code or 'US'
     reference_date  hub round (Saturday)
     horizon         0..3
@@ -66,6 +66,24 @@ HUBS = (
         hub_target="wk inc flu hosp",
         target="flu_admissions",
         first_reference_date=date(2023, 10, 14),
+    ),
+    # M2. CDC's COVID-19 and RSV hubs use the same hubverse layout. Their
+    # ensembles are thinner than FluSight's (about 8 and 10 modelling groups).
+    Hub(
+        source="covidhub",
+        base_url="https://raw.githubusercontent.com/CDCgov/covid19-forecast-hub/main",
+        model="CovidHub-ensemble",
+        hub_target="wk inc covid hosp",
+        target="covid_admissions",
+        first_reference_date=date(2024, 11, 23),
+    ),
+    Hub(
+        source="rsvhub",
+        base_url="https://raw.githubusercontent.com/CDCgov/rsv-forecast-hub/main",
+        model="RSVHub-ensemble",
+        hub_target="wk inc rsv hosp",
+        target="rsv_admissions",
+        first_reference_date=date(2025, 9, 27),
     ),
 )
 

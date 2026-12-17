@@ -94,7 +94,8 @@ def run(con: duckdb.DuckDBPyConnection, states: tuple[str, ...] = config.STATES,
         truth = {(g, w): o for g, w, o in con.execute(_truth_sql()).fetchall()}
         newest = con.execute("SELECT max(target_week) FROM obs_all").fetchone()[0]
         last_truth = newest - timedelta(days=MATURE_DAYS)
-        rounds = [r[0] for r in con.execute("SELECT DISTINCT reference_date FROM fc ORDER BY 1").fetchall()]
+        rounds = [r[0] for r in con.execute(
+            "SELECT DISTINCT reference_date FROM fc WHERE source = 'flusight' ORDER BY 1").fetchall()]
 
         weekly, windows, bands, skipped = [], [], [], []
         for ref in rounds:
