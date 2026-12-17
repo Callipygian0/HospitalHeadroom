@@ -162,3 +162,46 @@ def test_m2_baseline_takes_covid_and_rsv_out():
     assert m2.virus_share_now == pytest.approx({"flu": 0.05, "covid": 0.03, "rsv": 0.01})
     with pytest.raises(ValueError):
         model.outlook(con, viruses=("covid",))
+
+
+def test_combining_viruses_together_and_independent():
+    from statistics import NormalDist
+
+    lv = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.975, 0.99]
+    z = [NormalDist().inv_cdf(x) for x in lv]
+    tog = model.combine_together([z, z])
+    ind = model.combine_independent(lv, [z, z])
+    assert tog == pytest.approx([2 * x for x in z])  # moving together: sd adds
+    assert ind == pytest.approx([2 ** 0.5 * x for x in z], abs=0.05)  # independent: variances add
+    one = model.combine_independent(lv, [z])
+    assert one[1:-1] == pytest.approx(z[1:-1], abs=0.03)
+    # outermost (1%/99%) levels squeezed slightly by the grid: known, documented
+    assert abs(one[0] - z[0]) < 0.07 and abs(one[-1] - z[-1]) < 0.07
+
+
+def test_m2_outlook_adds_covid_forecast_and_flags_missing_rsv():
+    con = store.connect(empty=True)
+    forecasts.load_into(con, path=__import__("pathlib").Path("/nonexistent"))
+    t0 = _synthetic(con)
+    obs, fc = [], []
+    for geo, k in (("ZZ", 1), ("US", 100)):
+        for i in range(12):
+            wk = t0 - timedelta(days=7 * i)
+            for m, v in (("covid_inpatients", 40.0), ("covid_admissions", 40.0), ("rsv_inpatients", 10.0), ("rsv_admissions", 20.0)):
+                obs.append(("nhsn", m, geo, wk, t0 + timedelta(days=6), v * k, "s"))
+    for h in range(4):
+        wk = t0 + timedelta(days=7 * (h + 1))
+        for q in LEVELS:  # COVID-19 only; no RSV forecast
+            fc.append(("covidhub", "covid_admissions", "ZZ", date(2026, 12, 12), h, wk, q, 40.0 + 50 * (q - 0.5), date(2026, 12, 12), "x"))
+    con.executemany("INSERT INTO obs VALUES (?, ?, ?, ?, ?, ?, ?)", obs)
+    con.executemany(f"INSERT INTO fc VALUES ({', '.join('?' * 10)})", fc)
+    m1, m2 = model.outlook(con)["ZZ"], model.outlook(con, viruses=model.VIRUSES)["ZZ"]
+    assert "rsv_forecast_missing" in m2.flags
+    assert m2.los_by_virus["covid"] * 7 == pytest.approx(7.0)
+    # median: M1 + COVID-19 beds (7 days x 40/week) moved out of the baseline and
+    # back in as a forecast; RSV out of the baseline and held at today's 10 beds
+    assert m2.band(0.5)[0] == pytest.approx(m1.band(0.5)[0], abs=2e-3)
+    # wider than M1 because COVID-19 adds its own uncertainty
+    assert m2.band(0.95)[0] > m1.band(0.95)[0]
+    assert len(m2.occupancy_quantiles_independent) == len(m2.weeks)
+    assert m2.band(0.95, independent=True)[0] < m2.band(0.95)[0]  # independent: narrower

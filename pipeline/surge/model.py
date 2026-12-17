@@ -93,6 +93,49 @@ def within_bounds(ps: list[float]) -> tuple[float, float] | None:
     return max(ps), min(1.0, sum(ps))
 
 
+def _monotone(values: list[float]) -> list[float]:
+    out = list(values)
+    for i in range(1, len(out)):
+        out[i] = max(out[i], out[i - 1])
+    return out
+
+
+def quantile_at(levels: list[float], values: list[float], u: float) -> float:
+    """Inverse of exceedance(): linear between quantiles, flat beyond the outermost."""
+    vals = _monotone(values)
+    if u <= levels[0]:
+        return vals[0]
+    if u >= levels[-1]:
+        return vals[-1]
+    i = bisect.bisect_right(levels, u) - 1
+    frac = (u - levels[i]) / (levels[i + 1] - levels[i])
+    return vals[i] + frac * (vals[i + 1] - vals[i])
+
+
+COMBINE_GRID = 100  # points per distribution when adding independent viruses
+
+
+def combine_together(parts: list[list[float]]) -> list[float]:
+    """Quantiles of a sum whose parts move together (comonotone): add level by level."""
+    return [sum(v) for v in zip(*(_monotone(p) for p in parts))]
+
+
+def combine_independent(levels: list[float], parts: list[list[float]], n: int = COMBINE_GRID) -> list[float]:
+    """Quantiles of a sum of independent parts, each given by quantiles at `levels`.
+    Each part is discretised at n equal-probability points; parts are added
+    pairwise and the result re-read at n points, then at `levels`. With
+    n = 100 the outermost (1%/99%) quantiles come out ~0.06 sd too narrow;
+    those tails sit at the reported 1% floor anyway."""
+    us = [(i + 0.5) / n for i in range(n)]
+    acc = [quantile_at(levels, parts[0], u) for u in us]
+    for part in parts[1:]:
+        pts = [quantile_at(levels, part, u) for u in us]
+        sums = sorted(a + b for a in acc for b in pts)
+        m = len(sums)
+        acc = [sums[min(m - 1, int(u * m))] for u in us]
+    return [quantile_at(us, acc, lv) for lv in levels]
+
+
 def shrunk_los(adm: float, los_raw: float | None, los_nat: float) -> float:
     if los_raw is None or adm <= 0:
         los = los_nat
@@ -173,12 +216,19 @@ class StateOutlook:
     seasonal_shift: list[float] = field(default_factory=list)  # [week], expected holiday move in non-flu share
     seasonal_spread: list[float] = field(default_factory=list)  # [week], between-year sd of that move
     virus_share_now: dict[str, float] = field(default_factory=dict)
+    los_by_virus: dict[str, float] = field(default_factory=dict)
+    # M2 only: [week][level] with the viruses independent (the lower end);
+    # occupancy_quantiles then holds them moving together (the headline)
+    occupancy_quantiles_independent: list[list[float]] = field(default_factory=list)
     flags: list[str] = field(default_factory=list)
 
-    def p_exceed(self, threshold: float) -> list[float]:
+    def _quantiles(self, independent: bool) -> list[list[float]]:
+        return self.occupancy_quantiles_independent if (independent and self.occupancy_quantiles_independent) else self.occupancy_quantiles
+
+    def p_exceed(self, threshold: float, independent: bool = False) -> list[float]:
         return [
             min(P_CEIL, max(P_FLOOR, mixture_exceedance(self.levels, q, sd, threshold)))
-            for q, sd in zip(self.occupancy_quantiles, self.sigmas)
+            for q, sd in zip(self._quantiles(independent), self.sigmas)
         ]
 
     def window_end(self, n_weeks: int) -> date:
@@ -189,15 +239,15 @@ class StateOutlook:
         anchor = self.reference_date or (self.observed_week + timedelta(days=7))
         return anchor + timedelta(days=7 * (n_weeks - 1))
 
-    def within(self, threshold: float, n_weeks: int) -> tuple[float, float] | None:
+    def within(self, threshold: float, n_weeks: int, independent: bool = False) -> tuple[float, float] | None:
         horizon_end = self.window_end(n_weeks)
-        ps = [p for w, p in zip(self.weeks, self.p_exceed(threshold)) if w <= horizon_end]
+        ps = [p for w, p in zip(self.weeks, self.p_exceed(threshold, independent)) if w <= horizon_end]
         return within_bounds(ps)
 
-    def band(self, level: float) -> list[float]:
+    def band(self, level: float, independent: bool = False) -> list[float]:
         """Occupancy quantile at `level` per week, including baseline uncertainty."""
         out = []
-        for q, sd in zip(self.occupancy_quantiles, self.sigmas):
+        for q, sd in zip(self._quantiles(independent), self.sigmas):
             lo, hi = q[0] - 6 * sd - 0.01, q[-1] + 6 * sd + 0.01
             for _ in range(40):  # bisection on P(X > x) = 1 - level
                 mid = (lo + hi) / 2
@@ -278,6 +328,17 @@ def scaled_capacity(beds: float | None, reporting: float | None, matured_reporti
     return beds * matured_reporting / reporting
 
 
+def _load_fc(con, as_of, source) -> tuple[dict[str, dict[date, list[tuple[float, float]]]], date | None]:
+    rows = con.execute(
+        f"SELECT geo, reference_date, target_week, quantile, value FROM ({forecasts.as_of_sql(as_of, source)}) "
+        "ORDER BY geo, target_week, quantile"
+    ).fetchall()
+    fc: dict[str, dict[date, list[tuple[float, float]]]] = {}
+    for geo, _, wk, q, v in rows:
+        fc.setdefault(geo, {}).setdefault(wk, []).append((q, v))
+    return fc, (rows[0][1] if rows else None)
+
+
 def outlook(
     con: duckdb.DuckDBPyConnection,
     as_of: date | None = None,
@@ -297,10 +358,14 @@ def outlook(
     movement between the data week and each target week (seasonal.py), and
     widens its uncertainty by how much that movement varies between years.
 
-    viruses sets which viruses are taken OUT of the baseline share: ("flu",)
-    is M1; ("flu", "covid", "rsv") is M2's non-respiratory baseline (step 3).
-    The projection still adds only flu's forecast: combining the three viruses
-    is M2 step 4, so the all-virus baseline is not yet a usable outlook."""
+    viruses sets which viruses are modelled: ("flu",) is M1; ("flu", "covid",
+    "rsv") is M2. Each modelled virus is taken OUT of the baseline share (step
+    3) and its beds come from its own CDC ensemble x its length of stay. The
+    viruses are added two ways (step 4): moving together (comonotone, the
+    cautious headline: occupancy_quantiles) and independent (the lower end:
+    occupancy_quantiles_independent). A virus whose census is missing stays in
+    the baseline; one whose forecast is missing is held at today's share and
+    flagged."""
     if viruses not in BASELINES:
         raise ValueError(f"viruses must be one of {list(BASELINES)}")
     baseline = BASELINES[viruses]
@@ -311,18 +376,18 @@ def outlook(
     sig_nat = sig.get("US", [0.02, 0.025, 0.025])
     cal = seasonal.load_series(con, as_of) if seasonal_calendar else None
 
-    fc_rows = con.execute(
-        f"SELECT geo, reference_date, target_week, quantile, value FROM ({forecasts.as_of_sql(as_of, source)}) "
-        "ORDER BY geo, target_week, quantile"
-    ).fetchall()
-    fc: dict[str, dict[date, list[tuple[float, float]]]] = {}
-    ref_date = fc_rows[0][1] if fc_rows else None
-    for geo, _, wk, q, v in fc_rows:
-        fc.setdefault(geo, {}).setdefault(wk, []).append((q, v))
+    fc, ref_date = _load_fc(con, as_of, source)
+    other_fc = {}
+    if len(viruses) > 1:
+        hub_for = {h.target.removesuffix("_admissions"): h.source for h in forecasts.HUBS}
+        other_fc = {v: _load_fc(con, as_of, hub_for[v])[0] for v in viruses if v != "flu"}
+        los_v = los_by_virus(con, as_of, "nhsn_prelim" if experimental else "nhsn")
 
     out: dict[str, StateOutlook] = {}
+    # NB: los for flu below is M1's; los_by_virus gives the same number
     for geo, t0, beds, occ, flu_pts, reporting, cap_beds, pts, adm, cap_reporting, covid_pts, rsv_pts in rows:
         census = {"flu": flu_pts, "covid": covid_pts, "rsv": rsv_pts}
+        others = [v for v in viruses if v != "flu" and census[v] is not None]
         los_raw = (pts / adm) if adm else None
         if experimental:
             cap_beds = scaled_capacity(beds, reporting, cap_reporting)
@@ -342,6 +407,10 @@ def outlook(
             so.flags.append("capacity_unscaled" if experimental else "capacity_from_latest_week")
         if flu_pts is None:
             so.flags.append("flu_census_missing")
+        for v in viruses:
+            if v != "flu" and census[v] is None:
+                so.flags.append(f"{v}_census_missing")  # left inside the baseline
+        so.los_by_virus = {"flu": so.los_weeks} | {v: los_v[v].get(geo, los_v[v].get("US", 0.7)) for v in others}
         weeks = {wk: qs for wk, qs in fc.get(geo, {}).items() if wk > t0}
         if not weeks or so.non_flu_share is None or not so.capacity_beds:
             so.flags.append("no_forecast")
@@ -365,8 +434,20 @@ def outlook(
                 so.sigmas.append(max(SIGMA_FLOOR, sd))
                 so.weeks.append(wk)
                 so.levels = [q for q, _ in qs]
-                so.occupancy_quantiles.append(
-                    [so.non_flu_share + sh.mean + so.los_weeks * v / so.capacity_beds for _, v in qs]
-                )
+                base = so.non_flu_share + sh.mean
+                parts = [[so.los_weeks * v / so.capacity_beds for _, v in qs]]
+                for v in others:
+                    oq = other_fc[v].get(geo, {}).get(wk)
+                    if oq and [q for q, _ in oq] == so.levels:
+                        parts.append([so.los_by_virus[v] * x / so.capacity_beds for _, x in oq])
+                    else:  # no forecast for this week: hold today's share
+                        if f"{v}_forecast_missing" not in so.flags:
+                            so.flags.append(f"{v}_forecast_missing")
+                        parts.append([census[v] / beds] * len(so.levels))
+                so.occupancy_quantiles.append([base + x for x in combine_together(parts)])
+                if len(parts) > 1:
+                    so.occupancy_quantiles_independent.append(
+                        [base + x for x in combine_independent(so.levels, parts)]
+                    )
         out[geo] = so
     return out
