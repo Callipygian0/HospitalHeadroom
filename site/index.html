@@ -234,7 +234,7 @@ function fillRow(s) {
   const parts = [["Flu", flu], ["COVID-19", v.covid], ["RSV", v.rsv]].filter(([, x]) => x != null);
   const resp = parts.reduce((a, [, x]) => a + x, 0);
   const other = s.occupancy_now != null ? s.occupancy_now - resp : null;
-  const small = (x) => x === 0 ? "none reported" : x < 0.0005 ? "under 0.1%" : pct(x, 1);
+  const small = (x) => x === 0 ? "0%" : x < 0.0005 ? "under 0.1%" : pct(x, 1);
   const rows = parts.map(([n, x]) => `${n}: ${small(x)}`);
   if (other != null) rows.push(`Everything else: ${pct(other, 1)}`);
   return `<dt>What's filling the beds</dt><dd>${rows.join("<br>")}<br><span class="sub">Share of staffed beds, week ending ${fmtDate(s.observed_week)}. Only flu is forecast so far.</span></dd>`;
