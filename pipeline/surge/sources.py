@@ -7,10 +7,14 @@ interprets data, so raw snapshots stay byte-for-byte what the source served.
 
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx
+
+log = logging.getLogger(__name__)
 
 SOCRATA = "https://data.cdc.gov"
 TIMEOUT = httpx.Timeout(60.0, connect=20.0)
@@ -72,5 +76,42 @@ SOURCES: tuple[Source, ...] = (
 # - Delphi Epidata: itself a versioned archive; queried for pre-launch vintages.
 
 
+RETRY_STATUS = {429, 500, 502, 503, 504}
+RETRY_WAITS = (2.0, 5.0, 15.0, 30.0)  # seconds; four retries, about a minute in all
+
+
+class RetryTransport(httpx.BaseTransport):
+    """Retry GETs on dropped connections, timeouts and transient server errors.
+
+    One reset connection among the ~165 forecast files fetched on a fresh run
+    must not sink the whole run. A 404 is an answer (an off-season forecast
+    round), not a failure, so it is returned at once."""
+
+    def __init__(self, inner: httpx.BaseTransport | None = None, waits=RETRY_WAITS, sleep=time.sleep):
+        self.inner = inner or httpx.HTTPTransport()
+        self.waits, self.sleep = waits, sleep
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        for wait in (*self.waits, None):
+            try:
+                resp = self.inner.handle_request(request)
+            except httpx.TransportError as exc:
+                if wait is None:
+                    raise
+                log.warning("%s: %s; retrying in %.0fs", request.url, exc.__class__.__name__, wait)
+            else:
+                if resp.status_code not in RETRY_STATUS or wait is None:
+                    return resp
+                resp.close()
+                log.warning("%s: HTTP %d; retrying in %.0fs", request.url, resp.status_code, wait)
+            self.sleep(wait)
+        raise AssertionError("unreachable")
+
+    def close(self) -> None:
+        self.inner.close()
+
+
 def client() -> httpx.Client:
-    return httpx.Client(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
+    return httpx.Client(
+        timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True, transport=RetryTransport()
+    )
