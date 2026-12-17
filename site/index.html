@@ -98,6 +98,11 @@
   summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
   footer { max-width: 74rem; margin: 0 auto; padding: 0 1rem 2rem; color: var(--text-secondary); font-size: .8rem; }
   .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--warn-border); color: var(--text-primary); background: var(--warn-bg); vertical-align: 2px; }
+  .exp-toggle { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+  .exp-toggle input { accent-color: var(--warn-border); width: 1rem; height: 1rem; }
+  .exp-warn { margin: 0 0 .8rem; }
+  .exp-warn p { margin: .3rem 0 0; }
+  .badge.exp { border-color: var(--warn-border); background: var(--warn-border); color: #191919; }
   @media (max-width: 520px) {
     .tile .pv { display: none; }
     .tile .ab { font-size: 18px; transform: translateY(7px); }
@@ -131,7 +136,9 @@
         <span>Within <span class="seg" role="group" aria-label="Time window">
           <button type="button" data-win="1" aria-pressed="false">1 week</button><button type="button" data-win="2" aria-pressed="true">2 weeks</button><button type="button" data-win="3" aria-pressed="false">3 weeks</button>
         </span></span>
+        <label class="exp-toggle" title="Uses CDC's preliminary release, about a week fresher; may be inaccurate"><input id="exp" type="checkbox" aria-describedby="exp-warn"> Experimental: latest data</label>
       </div>
+      <div class="warn exp-warn" id="exp-warn" role="status" hidden></div>
       <svg id="map" viewBox="0 0 600 410" role="img" aria-labelledby="map-title"></svg>
       <div class="legend" id="legend"></div>
       <details>
@@ -180,13 +187,14 @@ const FLAG_TEXT = {
   no_forecast: "No CDC forecast available for this state this week.",
   capacity_from_latest_week: "Bed capacity taken from the newest week, which may be under-reported.",
   flu_census_missing: "Flu inpatient count missing this week.",
+  capacity_unscaled: "Bed capacity not scaled for late reports (reporting share unknown), so this state may look fuller than it is.",
   baseline_variability_from_national: "Week-to-week variation estimated from the national figure (too little state history).",
 };
 const BINS = [0.2, 0.4, 0.6, 0.8];  // probability bin edges
 const SVGNS = "http://www.w3.org/2000/svg";
 const TILE = 46, GAP = 4, X0 = 8, Y0 = 8;
 
-const state = { data: null, thr: 0.90, win: 2, sel: "US", hist: {} };
+const state = { data: null, base: null, exp: null, thr: 0.90, win: 2, sel: "US", hist: {} };
 const $ = (id) => document.getElementById(id);
 const pct = (x, d = 0) => x == null ? "–" : (100 * x).toFixed(d) + "%";
 const fmtDate = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -311,7 +319,8 @@ function renderPanel() {
   $("p-headline").textContent = w ? probText(w[0], floor, ceil) : "No forecast";
   $("p-range").textContent = w ? `Range ${probText(w[0], floor, ceil)} to ${probText(w[1], floor, ceil)}, depending on how the weeks are linked.` : "";
   $("p-stats").innerHTML = s ? `
-    <dt>Occupied now (CDC)</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
+    <dt>Occupied now (CDC${d.experimental ? " preliminary" : ""})</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
+    ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
     <dt>Flu share of beds</dt><dd>${pct(s.flu_share_now, 1)}</dd>
     <dt>Estimated flu stay</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
     <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>` : "";
@@ -333,6 +342,11 @@ function drawChart(s, hist) {
     const n = hist.weeks.length;
     for (let i = Math.max(0, n - 26); i < n; i++) if (hist.occupancy[i] != null) past.push([hist.weeks[i], hist.occupancy[i]]);
   }
+  // experimental: the preliminary release can be a week ahead of the history
+  let prelim = null;
+  if (s.occupancy_now != null && (!past.length || past[past.length - 1][0] < s.observed_week)) {
+    prelim = [s.observed_week, s.occupancy_now]; past.push(prelim);
+  }
   const proj = s.weeks ? s.weeks.map((wk, i) => [wk, s.p10[i], s.p50[i], s.p90[i]]) : [];
   const allX = [...past.map((p) => p[0]), ...proj.map((p) => p[0])];
   if (!allX.length) return;
@@ -352,11 +366,15 @@ function drawChart(s, hist) {
   }
   // x labels: first, forecast start, last
   const xl = [allX[0], s.observed_week, allX[allX.length - 1]];
-  xl.forEach((iso, i) => el("text", { x: X(iso), y: H - 6, "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle" }, fmtDate(iso)));
+  xl.forEach((iso, i) => {
+    if (i === 1 && (X(xl[2]) - X(iso) < 60 || X(iso) - X(xl[0]) < 60)) return;  // would collide with an end label
+    el("text", { x: X(iso), y: H - 6, "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle" }, fmtDate(iso));
+  });
   // forecast divider
   if (proj.length) {
     el("line", { x1: X(s.observed_week), x2: X(s.observed_week), y1: M.t, y2: H - M.b, stroke: cssVar("--text-secondary"), "stroke-dasharray": "2 3", "stroke-width": 1 });
-    el("text", { x: X(s.observed_week) + 4, y: M.t + 10 }, "projection");
+    const room = W - M.r - X(s.observed_week) > 64;
+    el("text", { x: X(s.observed_week) + (room ? 4 : -4), y: M.t + 10, "text-anchor": room ? "start" : "end" }, "projection");
   }
   // band (p10–p90), anchored at the last observed point
   if (proj.length) {
@@ -369,11 +387,14 @@ function drawChart(s, hist) {
   }
   // history line
   if (past.length) el("polyline", { points: past.map((p) => `${X(p[0])},${Y(p[1])}`).join(" "), fill: "none", stroke: cssVar("--line"), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  if (prelim) {
+    el("circle", { cx: X(prelim[0]), cy: Y(prelim[1]), r: 3.5, fill: cssVar("--surface-1"), stroke: cssVar("--line"), "stroke-width": 1.5 });
+  }
   // threshold
   el("line", { x1: M.l, x2: W - M.r, y1: Y(state.thr), y2: Y(state.thr), stroke: cssVar("--threshold"), "stroke-width": 1.5, "stroke-dasharray": "6 4" });
   el("text", { x: M.l + 4, y: Y(state.thr) - 5, style: `fill:${cssVar("--threshold")}` }, `Your threshold: ${Math.round(state.thr * 100)}%`);
   // hover crosshair
-  const pts = [...past.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[1], 1)} occupied` })),
+  const pts = [...past.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[1], 1)} occupied${p === prelim ? " (preliminary)" : ""}` })),
                ...proj.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[2], 1)} projected (80% range ${pct(p[1], 1)}–${pct(p[3], 1)})` }))];
   const cross = el("line", { y1: M.t, y2: H - M.b, stroke: cssVar("--text-secondary"), "stroke-width": 1, visibility: "hidden" });
   const hit = el("rect", { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: "transparent" });
@@ -400,12 +421,49 @@ document.querySelector("#state-table").addEventListener("click", (e) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
+function setMeta() {
+  const d = state.data;
+  const obs = Object.values(d.states).map((s) => s.observed_week).sort().pop();
+  $("meta").innerHTML = (d.experimental ? `<span class="badge exp">Experimental</span> ` : "")
+    + `Flu only · hospital data${d.experimental ? " (preliminary)" : ""} to week ending ${fmtDate(obs)} · ${d.forecast_source} of ${fmtDate(d.forecast_reference_date)}`;
+}
+
+const errPct = (x) => (100 * Math.abs(x)).toFixed(1) + "%";
+function trackRecordText(tr) {
+  const m = tr && tr.methods;
+  if (!m || !m.scaled || !m.scaled.n) {
+    return "No track record yet. Each estimate is scored about two weeks after it is made, once late reports have arrived, and the results will appear here.";
+  }
+  const sc = m.scaled, la = m.lagged, ra = m.raw;
+  const dir = sc.bias > 0 ? "too high" : "too low";
+  return `Track record so far (${sc.n} state-weeks, ${tr.weeks_scored.length} week${tr.weeks_scored.length === 1 ? "" : "s"}): `
+    + `the scaled bed count was typically off by ${errPct(sc.median_abs_error)}, on average ${errPct(sc.bias)} ${dir}, worst ${errPct(sc.worst)}. `
+    + `For comparison, the default's two-week-old count was typically off by ${errPct(la.median_abs_error)}, `
+    + `and the unscaled newest count by ${errPct(ra.median_abs_error)}.`;
+}
+
+async function setExperimental(on) {
+  if (on && !state.exp) {
+    try { state.exp = await (await fetch("data/outlook_experimental.json")).json(); }
+    catch { $("exp").checked = false; $("exp-warn").hidden = false; $("exp-warn").textContent = "The experimental estimate is not available right now."; return; }
+  }
+  state.data = on ? state.exp : state.base;
+  const w = $("exp-warn");
+  w.hidden = !on;
+  if (on) {
+    w.innerHTML = `<strong>Experimental estimate, may not be accurate.</strong> Built from CDC's preliminary release (about a week fresher), with the newest week's bed count scaled up for hospitals that have not reported yet.<p>${trackRecordText(state.exp.track_record)}</p>`;
+  }
+  setMeta();
+  render();
+}
+$("exp").addEventListener("change", (e) => setExperimental(e.target.checked));
+
 buildMap();
 fetch("data/outlook.json").then((r) => r.json()).then((d) => {
-  state.data = d;
+  state.data = state.base = d;
   $("disclaimer").firstChild.textContent = d.disclaimer + " ";
-  const obs = Object.values(d.states).map((s) => s.observed_week).sort().pop();
-  $("meta").textContent = `Flu only · hospital data to week ending ${fmtDate(obs)} · ${d.forecast_source} of ${fmtDate(d.forecast_reference_date)}`;
+  $("exp").checked = false;
+  setMeta();
   select("US");
 }).catch(() => { $("meta").textContent = "Data not yet published."; });
 </script>
