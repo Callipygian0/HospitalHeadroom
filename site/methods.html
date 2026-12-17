@@ -156,6 +156,15 @@
 <li>Bed counts are statewide. A full state can hide a hospital with room, and the reverse.</li>
 </ul>
 
+<h2>Related work</h2>
+<p>Headroom builds on others' work and does not claim the ideas below as new:</p>
+<ul>
+<li><strong>Admissions to beds.</strong> <a href="https://github.com/HopkinsIDD/ForecastHospBurden">ForecastHospBurden</a> (Johns Hopkins / ACCIDDA, an Insight Net centre) translates forecasting-hub admission forecasts into beds used, with a fuller length-of-stay model than Headroom's single average.</li>
+<li><strong>Thresholds and triggers.</strong> Staged alert systems tied to hospital admissions (Yang et al., <em>Nature Communications</em>, 2021); simple rules to predict when hospital capacity will be exceeded (Yaesoubi et al., <em>Health Care Management Science</em>, 2023); adaptive decision trees for local surges (Murray-Watson et al., <em>Medical Decision Making</em>, 2026).</li>
+<li><strong>Forecasts.</strong> All forecasts come from CDC's FluSight collaboration and the modelling teams who contribute to it.</li>
+</ul>
+<p>What Headroom adds is putting these together in public: live, for every state, as a share of staffed beds, against a threshold you choose.</p>
+
 <h2>Decisions and code</h2>
 <p>Every method choice, including what was tried and rejected, is recorded in the <a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/decision-log.md">decision log</a>. The code is open source under the MIT licence on <a href="https://github.com/Callipygian0/HospitalHeadroom">GitHub</a>, written with an AI coding assistant under Maria Jones's direction.</p>
 </article>
