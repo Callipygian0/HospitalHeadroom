@@ -213,7 +213,7 @@
 
 <main>
   <p class="warn" id="disclaimer">Experimental. Not official guidance. Not for clinical or operational use without local judgement.
-    For the authoritative current picture, see <a href="https://www.cdc.gov/nhsn/psc/hospital-respiratory-dashboard.html">CDC's hospital respiratory data dashboard</a>.</p>
+    For the authoritative current picture, see <a href="https://www.cdc.gov/nhsn/psc/hospital-respiratory-dashboard.html">CDC's hospital respiratory data dashboard</a>. <a href="methods.html#how-well">How well it has worked so far</a>.</p>
 
   <div class="layout">
     <section class="card" aria-labelledby="map-title">
@@ -221,7 +221,7 @@
         <button type="button" data-mode="outlook" aria-pressed="true">Bed outlook</button><button type="button" data-mode="strains" id="mode-row-strains" aria-pressed="false">Flu strains</button>
       </span></div>
       <h1 id="map-title"><span class="outlook-only">Chance hospital beds pass <span class="thr-text">90%</span> within <span class="win-text">2 weeks</span></span><span class="strains-only">Which flu strains state labs are finding</span></h1>
-      <p class="sub outlook-only"><span id="meta">Loading…</span> <span class="badge" title="Probabilities have not yet been checked against past seasons">Not yet calibrated</span></p>
+      <p class="sub outlook-only"><span id="meta">Loading…</span></p>
       <p class="sub strains-only"><span id="strain-meta">No strain data yet.</span> <span class="badge" title="Shown for context. Strain mix does not change the bed outlook">Context, not forecast</span></p>
       <div class="controls outlook-only">
         <label for="thr">Your threshold <input id="thr" type="range" min="70" max="100" step="1" value="90"> <span class="thr-value" id="thr-value">90%</span></label>
@@ -469,8 +469,8 @@ function buildMap() {
       <rect class="hatch" x="${x}" y="${y}" width="${TILE}" height="${TILE}" rx="0" fill="url(#hatch)" visibility="hidden"/>
       <text class="ab" x="${x + TILE / 2}" y="${y + 20}" text-anchor="middle" font-size="13" font-weight="700">${abbr}</text>
       <text class="pv" x="${x + TILE / 2}" y="${y + 36}" text-anchor="middle" font-size="11"></text>`;
-    g.addEventListener("click", () => select(abbr));
-    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(abbr); } });
+    g.addEventListener("click", () => tileActivate(abbr));
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tileActivate(abbr); } });
     g.addEventListener("mousemove", (e) => showTip(e, abbr));
     g.addEventListener("mouseleave", hideTip);
     g.addEventListener("focus", (e) => { const r = g.getBoundingClientRect(); showTip({ clientX: r.right, clientY: r.top }, abbr); });
@@ -566,14 +566,38 @@ function showTip(e, geo) {
   tip.innerHTML = `<strong>${NAMES[geo]}</strong><br>Occupied now: ${pct(s && s.occupancy_now, 1)}<br>`
     + (w ? `Chance above ${Math.round(state.thr * 100)}%: <strong>${atLeast(w[0], w[1], floor, ceil)}</strong>${probText(w[0], floor, ceil) !== probText(w[1], floor, ceil) ? ` (up to ${probText(w[1], floor, ceil)})` : ""}` : "No forecast")
     + (s && s.low_coverage ? `<br>Only ${pct(s.reporting_share_matured)} of hospitals reporting` : "");
+  if (geo === state.sel) tip.insertAdjacentHTML("beforeend", `<br><em>Click again for local areas</em>`);
   tip.hidden = false;
   const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
   tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px";
 }
 function hideTip() { $("tip").hidden = true; }
 
-async function select(geo) {
+// A second click (or Enter) on the selected state opens its local area map.
+function tileActivate(geo) { if (state.sel === geo) openAreas(geo); else select(geo); }
+
+// Links: #NY selects a state; #NY/areas opens its area map; #NY/areas/covid picks the virus.
+const VIRUSES = ["flu", "covid", "rsv"];
+function setHash(h) { if (location.hash !== h) history.replaceState(null, "", h || location.pathname + location.search); }
+function parseHash() {
+  const [geo, part, virus] = decodeURIComponent(location.hash.slice(1)).split("/");
+  const g = (geo || "").toUpperCase();
+  return { geo: g === "US" || NAMES[g] ? g : null, areas: part === "areas" && g !== "US", virus: VIRUSES.includes(virus) ? virus : null };
+}
+async function applyHash() {
+  const h = parseHash();
+  if (!h.geo || !state.data) return false;
+  if (h.geo !== state.sel) await select(h.geo, false);
+  const dlg = document.getElementById("hsa-dialog");
+  if (h.areas) openAreas(h.geo, h.virus);
+  else if (dlg.open) dlg.close();  // its close event rewrites the address
+  else setHash(h.geo === "US" ? "" : "#" + h.geo);  // tidy, e.g. #tx -> #TX
+  return true;
+}
+
+async function select(geo, updateHash = true) {
   state.sel = geo;
+  if (updateHash) setHash(geo === "US" ? "" : "#" + geo);
   if (!state.hist[geo]) {
     try { state.hist[geo] = await (await fetch(`data/states/${geo}.json`)).json(); } catch { state.hist[geo] = null; }
   }
@@ -699,20 +723,23 @@ document.querySelectorAll("button[data-mode]").forEach((b) => b.addEventListener
   document.querySelectorAll("button[data-mode]").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
   render();
 }));
-$("p-stats").addEventListener("click", (e) => {
-  if (!e.target.closest("[data-area-trends]")) return;
-  const geo = state.sel; const s = state.data.states[geo];
+$("p-stats").addEventListener("click", (e) => { if (e.target.closest("[data-area-trends]")) openAreas(state.sel); });
+function openAreas(geo, virus) {
+  if (geo === "US") return;
+  const s = state.data.states[geo];
   const rt = (s && s.cdc_rt) || {};
   const trend = [["flu", "flu"], ["covid", "COVID-19"], ["rsv", "RSV"]].filter(([k]) => rt[k] && rt[k].trend)
     .map(([k, n]) => `${n} ${rt[k].trend.toLowerCase()}`).join(", ");
   openAreaTrends(geo, { name: NAMES[geo] || geo, rt, context: s
     ? `<strong>Statewide beds:</strong> ${pct(s.occupancy_now, 1)} of staffed beds occupied, week ending ${fmtDate(s.observed_week)}${trend ? ` · statewide CDC trend: ${trend}` : ""}. Bed figures exist for the whole state only.`
-    : "" });
-});
+    : "", virus });
+}
 document.querySelector("#state-table").addEventListener("click", (e) => {
   const a = e.target.closest("a[data-geo]"); if (a) { e.preventDefault(); select(a.dataset.geo); $("panel").scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+addEventListener("hashchange", applyHash);
+addEventListener("hsa-area-change", (e) => setHash(e.detail.open ? `#${e.detail.geo}/areas/${e.detail.virus}` : state.sel === "US" ? "" : "#" + state.sel));
 new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 function setMeta() {
@@ -760,7 +787,7 @@ fetch("data/outlook.json").then((r) => r.json()).then((d) => {
   if (d.strains) $("strain-meta").textContent = `Share of typed specimens, season to date · state public health labs, CDC FluView, week ending ${fmtDate(d.strains.week)}`;
   else $("mode-row-strains").disabled = true;
   setMeta();
-  select("US");
+  applyHash().then((ok) => { if (!ok) select("US", false); });
 }).catch(() => { $("meta").textContent = "Data not yet published."; });
 </script>
 </body>

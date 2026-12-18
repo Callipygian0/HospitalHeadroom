@@ -222,8 +222,19 @@
     el.style.top = (y + el.offsetHeight > innerHeight - 8 ? Math.max(8, ev.clientY - el.offsetHeight - 10) : y) + "px";
   }
 
+  // tells the page which area map is open, so it can keep the address (#NY/areas/flu) in step
+  function announce(isOpen) {
+    dispatchEvent(new CustomEvent("hsa-area-change", { detail: { open: isOpen, geo: ui.geo, virus: ui.virus } }));
+  }
+  function setVirus(v) {
+    ui.virus = v;
+    document.querySelectorAll("[data-hsa-virus]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.hsaVirus === v)));
+  }
+
   async function open(geo, ctx) {
     ui.geo = geo; ui.ctx = ctx;
+    if (ctx.virus) setVirus(ctx.virus);
+    announce(true);
     const dlg = $("hsa-dialog");
     $("hsa-title").textContent = `${ctx.name}: local infection activity`;
     $("hsa-context").innerHTML = ctx.context || "";
@@ -242,8 +253,8 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("[data-hsa-virus]").forEach((b) => b.addEventListener("click", () => {
-      ui.virus = b.dataset.hsaVirus;
-      document.querySelectorAll("[data-hsa-virus]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      setVirus(b.dataset.hsaVirus);
+      announce(true);
       redraw();
     }));
     document.querySelectorAll("[data-hsa-mode]").forEach((b) => b.addEventListener("click", () => { ui.mode = b.dataset.hsaMode; redraw(); }));
@@ -256,7 +267,7 @@
       if (e.target === e.currentTarget) e.currentTarget.close();
       else if (!e.target.closest("#hsa-map .county")) { $("hsa-tip").hidden = true; hl(null); }
     });
-    $("hsa-dialog").addEventListener("close", () => { $("hsa-tip").hidden = true; });
+    $("hsa-dialog").addEventListener("close", () => { $("hsa-tip").hidden = true; announce(false); });
   });
 
   window.openAreaTrends = open;
