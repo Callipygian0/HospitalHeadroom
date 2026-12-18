@@ -45,10 +45,17 @@
     return plan.conditions.some((c) => c.signal === "chance" || c.signal === "trend") ? CHANCE_FROM : null;
   }
 
-  function replay(sig, plan, line) {
+  // `from` (optional, ISO date): start later than the plan's own signals need,
+  // so several plans can be compared over the same weeks.
+  function startOf(plan, from) {
+    const own = scoreStart(plan);
+    return from && (!own || from > own) ? from : own;
+  }
+
+  function replay(sig, plan, line, from) {
     const dates = sig.decision_dates, n = dates.length;
     const vals = plan.conditions.map((c) => series(sig, c));
-    const start = scoreStart(plan);
+    const start = startOf(plan, from);
     const active = new Array(n).fill(false), firings = [], standdowns = [];
     let on = false, streak = 0, calm = 0;
     for (let i = 0; i < n; i++) {
@@ -89,11 +96,11 @@
     return merged.filter((s) => s.start >= from);
   }
 
-  function score(sig, plan) {
+  function score(sig, plan, commonFrom) {
     const line = surgeLine(sig, plan);
-    const r = replay(sig, plan, line);
+    const r = replay(sig, plan, line, commonFrom);
     const dates = sig.decision_dates;
-    const from = scoreStart(plan) || dates[0];
+    const from = startOf(plan, commonFrom) || dates[0];
     // Only surges that start after scoring begins, and whose run-up could be judged.
     const S = line == null ? [] : surges(sig, line, from);
     const lastDate = ts(dates[dates.length - 1]);
@@ -149,6 +156,11 @@
     return JSON.parse(json);
   }
 
-  const api = { replay, surges, surgeLine, score, encode, decode, scoreStart, WINDOW_WEEKS, FRESH_WEEKS, CHANCE_FROM, HISTORY_FROM };
+  // Where a set of plans can all be scored from: the latest start any of them needs.
+  function commonStart(plans) {
+    return plans.map(scoreStart).reduce((a, b) => (b && (!a || b > a) ? b : a), null);
+  }
+
+  const api = { commonStart, replay, surges, surgeLine, score, encode, decode, scoreStart, WINDOW_WEEKS, FRESH_WEEKS, CHANCE_FROM, HISTORY_FROM };
   if (typeof module !== "undefined") module.exports = api; else root.TriggerEngine = api;
 })(this);

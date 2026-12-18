@@ -68,6 +68,14 @@
   .seg button + button { border-left: 1px solid var(--border); }
   .seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-0); }
   .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .45rem 0; font-size: .9rem; }
+  .tabs { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: 0 0 .9rem; }
+  .tabs [role="tab"] { max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabs [role="tab"][aria-selected="true"] { background: var(--text-primary); color: var(--surface-0); border-color: var(--text-primary); }
+  #compare tr[data-plan] { cursor: pointer; }
+  #compare tr.current td { font-weight: 700; }
+  #strips { width: 100%; height: auto; display: block; margin: 0 0 .3rem; }
+  #strips text { font: 11px system-ui, sans-serif; fill: var(--text-secondary); }
+  #strips text.current { fill: var(--text-primary); font-weight: 700; }
   .presets { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
   .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; margin: .4rem 0 .8rem; }
   @media (max-width: 520px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -110,6 +118,7 @@
     <section class="card" aria-labelledby="plan-title">
       <h1 id="plan-title">Trigger Designer</h1>
       <p class="sub">Write a rule for when a hospital surge plan should start, then see how it would have done in past seasons.</p>
+      <div class="tabs" role="tablist" aria-label="Plans to compare" id="tabs"></div>
       <div class="presets" aria-label="Example plans">
         <button type="button" data-preset="beds">Example: beds 85%+</button>
         <button type="button" data-preset="chance">Example: outlook 30%+</button>
@@ -139,27 +148,29 @@
       </fieldset>
 
       <fieldset>
-        <legend>Score it against</legend>
+        <legend>Score it against <span class="note" style="font-weight:400">(the same for every plan)</span></legend>
         <div class="row">A surge is <span class="seg" role="group" aria-label="Surge line">
           <button type="button" data-mode="relative" aria-pressed="true">this state's busiest weeks</button><button type="button" data-mode="fixed" aria-pressed="false">a fixed level</button></span></div>
         <div class="row" id="row-rel"><label for="top">the busiest</label> <select id="top"><option value="5">5%</option><option value="10" selected>10%</option><option value="20">20%</option></select> of weeks since October 2022, for the state you pick.</div>
         <div class="row" id="row-fix" hidden><label for="line">beds occupied at or above</label> <input id="line" type="number" min="70" max="100" step="1" value="90">%</div>
         <div class="row"><label for="geo">State</label> <select id="geo"></select></div>
       </fieldset>
-      <div class="row"><button type="button" class="primary" id="share">Copy link to this plan</button> <span class="note" id="share-note" role="status"></span></div>
+      <div class="row"><button type="button" class="primary" id="share">Copy link to these plans</button> <span class="note" id="share-note" role="status"></span></div>
     </section>
 
     <section class="card" aria-live="polite" aria-labelledby="res-title">
       <h2 id="res-title">How it would have done</h2>
       <p class="sub" id="res-sub">Loading…</p>
       <div class="tiles" id="tiles"></div>
+      <table id="compare" hidden><caption>Plans side by side, same state and same weeks</caption><thead><tr><th scope="col">Plan</th><th scope="col">Caught</th><th scope="col">of which already on</th><th scope="col">Missed</th><th scope="col">False alarms</th><th scope="col">Median warning</th><th scope="col">Weeks in effect</th></tr></thead><tbody></tbody></table>
       <p class="note" id="hint" role="status"></p>
       <svg id="chart" viewBox="0 0 640 250" role="img" aria-label="Bed occupancy over time, with the weeks the plan was in effect"></svg>
+      <svg id="strips" viewBox="0 0 640 10" role="img" aria-label="Weeks each plan was in effect" hidden></svg>
       <div class="legend" id="legend"></div>
       <table id="surges"><caption>Surges (weeks at or above the surge line)</caption><thead><tr><th scope="col">Started</th><th scope="col">Weeks</th><th scope="col">Peak</th><th scope="col">Plan</th></tr></thead><tbody></tbody></table>
       <table id="fires"><caption>Times the plan started</caption><thead><tr><th scope="col">Date</th><th scope="col">What followed</th></tr></thead><tbody></tbody></table>
       <details>
-        <summary>Score this plan in every state</summary>
+        <summary>Score in every state</summary>
         <p class="note" id="all-note">Loads every state's history (about 5 MB).</p>
         <button type="button" id="all-run">Score every state</button>
         <table id="all"><thead><tr><th scope="col">State</th><th scope="col">Surges</th><th scope="col">Caught</th><th scope="col">Missed</th><th scope="col">False alarms</th><th scope="col">Median warning</th><th scope="col">Weeks in effect</th></tr></thead><tbody></tbody></table>
@@ -199,7 +210,14 @@ const PRESETS = {
   growth: { name: "Admissions rising", join: "all", minWeeks: 2, conditions: [{ signal: "growth", virus: "resp", op: ">=", value: 15 }, { signal: "occupancy", op: ">=", value: 80 }] },
 };
 const DEFAULT = { geo: "US", surgeMode: "relative", surgeTop: 10, surgeLine: 90, standDown: { gap: 5, weeks: 2 }, ...PRESETS.beds };
-let plan = null; const cache = {};
+const MAX_PLANS = 3, LETTERS = "ABC";
+const SHARED = ["geo", "surgeMode", "surgeTop", "surgeLine"];  // scoring settings every plan shares, for a fair comparison
+let plans = [], active = 0, plan = null; const cache = {};
+function setPlan(p) {
+  plans[active] = plan = p;
+  for (const q of plans) for (const k of SHARED) q[k] = plan[k];
+}
+const label = (i) => `Plan ${LETTERS[i]}` + (plans[i].name ? `: ${plans[i].name}` : "");
 
 const fmt = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -228,16 +246,40 @@ function sanitise(p) {  // plans arrive from links: keep only what the engine un
   };
 }
 
-function loadPlan() {
-  const m = location.hash.match(/p=([\w-]+)/);
-  if (m) { try { return sanitise(E.decode(m[1])); } catch { /* fall through */ } }
-  try { const s = localStorage.getItem("headroom-plan"); if (s) return sanitise(JSON.parse(s)); } catch { /* private mode */ }
-  return sanitise(DEFAULT);
+function fromSet(o) {  // {plans: [...], active} from a link or storage
+  const ps = (Array.isArray(o.plans) ? o.plans : []).slice(0, MAX_PLANS).map(sanitise);
+  if (!ps.length) throw new Error("no plans");
+  return { plans: ps, active: Math.min(ps.length - 1, Math.max(0, Math.round(+o.active) || 0)) };
+}
+function loadPlans() {
+  const m = location.hash.match(/([ps])=([\w-]+)/);
+  if (m) {
+    try { return m[1] === "s" ? fromSet(E.decode(m[2])) : { plans: [sanitise(E.decode(m[2]))], active: 0 }; } catch { /* fall through */ }
+  }
+  try {
+    const s = localStorage.getItem("headroom-plans"); if (s) return fromSet(JSON.parse(s));
+    const old = localStorage.getItem("headroom-plan"); if (old) return { plans: [sanitise(JSON.parse(old))], active: 0 };
+  } catch { /* private mode */ }
+  return { plans: [sanitise(DEFAULT)], active: 0 };
 }
 function savePlan() {
-  history.replaceState(null, "", "#p=" + E.encode(plan));
-  try { localStorage.setItem("headroom-plan", JSON.stringify(plan)); } catch { /* private mode */ }
+  // One plan keeps the original short link format; several travel together.
+  history.replaceState(null, "", plans.length === 1 ? "#p=" + E.encode(plan) : "#s=" + E.encode({ plans, active }));
+  try { localStorage.setItem("headroom-plans", JSON.stringify({ plans, active })); } catch { /* private mode */ }
 }
+function renderTabs() {
+  $("tabs").innerHTML = plans.map((_, i) => `<button type="button" role="tab" aria-selected="${i === active}" data-tab="${i}" title="${label(i).replace(/"/g, "&quot;")}">${label(i).replace(/</g, "&lt;")}</button>`).join("")
+    + (plans.length < MAX_PLANS ? `<button type="button" id="tab-add" title="Start a new plan as a copy of this one">+ Compare another plan</button>` : "")
+    + (plans.length > 1 ? `<button type="button" id="tab-rm" title="Remove ${label(active).replace(/"/g, "&quot;")}">Remove plan ${LETTERS[active]}</button>` : "");
+}
+$("tabs").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tab]");
+  if (t) { active = +t.dataset.tab; plan = plans[active]; }
+  else if (e.target.id === "tab-add") { plans.push(sanitise(JSON.parse(JSON.stringify({ ...plan, name: "" })))); active = plans.length - 1; plan = plans[active]; }
+  else if (e.target.id === "tab-rm") { plans.splice(active, 1); active = Math.max(0, active - 1); plan = plans[active]; }
+  else return;
+  renderForm(); update();
+});
 
 // ---- form
 function condRow(c, k) {
@@ -259,6 +301,7 @@ function condRow(c, k) {
     <button type="button" class="rm" data-rm="${k}" aria-label="Remove condition"${plan.conditions.length < 2 ? " disabled" : ""}>×</button></div>`;
 }
 function renderForm() {
+  renderTabs();
   $("name").value = plan.name;
   $("conds").innerHTML = plan.conditions.map(condRow).join("");
   document.querySelectorAll("[data-join]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.join === plan.join));
@@ -273,7 +316,7 @@ $("conds").addEventListener("change", (e) => {
   const c = plan.conditions[+row.dataset.i]; const k = e.target.dataset.k; const v = e.target.value;
   if (k === "signal") { Object.assign(c, { signal: v, value: v === "growth" ? 15 : v === "chance" ? 40 : v === "trend" ? 60 : v === "level" ? 3 : 85 }); delete c.virus; delete c.threshold; delete c.window; delete c.horizon; }
   else c[k] = k === "op" || k === "virus" ? v : +v;
-  plan = sanitise(plan); renderForm(); update();
+  setPlan(sanitise(plan)); renderForm(); update();
 });
 $("conds").addEventListener("click", (e) => {
   const b = e.target.closest("[data-rm]"); if (!b) return;
@@ -281,14 +324,14 @@ $("conds").addEventListener("click", (e) => {
 });
 $("add").addEventListener("click", () => { plan.conditions.push({ signal: "occupancy", op: ">=", value: 85 }); renderForm(); update(); });
 document.querySelectorAll("[data-join]").forEach((b) => b.addEventListener("click", () => { plan.join = b.dataset.join; renderForm(); update(); }));
-document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { plan.surgeMode = b.dataset.mode; renderForm(); update(); }));
+document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { plan.surgeMode = b.dataset.mode; setPlan(plan); renderForm(); update(); }));
 document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
-  plan = sanitise({ ...plan, ...JSON.parse(JSON.stringify(PRESETS[b.dataset.preset])) }); renderForm(); update();
+  setPlan(sanitise({ ...plan, ...JSON.parse(JSON.stringify(PRESETS[b.dataset.preset])) })); renderForm(); update();
 }));
-$("name").addEventListener("input", () => { plan.name = $("name").value.slice(0, 60); savePlan(); });
+$("name").addEventListener("input", () => { plan.name = $("name").value.slice(0, 60); renderTabs(); savePlan(); if (plans.length > 1) update(); });
 for (const [id, set] of [["minw", (v) => plan.minWeeks = +v], ["sd-gap", (v) => plan.standDown.gap = +v], ["sd-weeks", (v) => plan.standDown.weeks = +v],
                          ["line", (v) => plan.surgeLine = +v], ["top", (v) => plan.surgeTop = +v], ["geo", (v) => plan.geo = v]]) {
-  $(id).addEventListener("change", (e) => { set(e.target.value); plan = sanitise(plan); renderForm(); update(); });
+  $(id).addEventListener("change", (e) => { set(e.target.value); setPlan(sanitise(plan)); renderForm(); update(); });
 }
 $("share").addEventListener("click", async () => {
   savePlan();
@@ -307,11 +350,20 @@ async function update() {
   $("all").querySelector("tbody").innerHTML = ""; $("all-note").textContent = "Loads every state's history (about 5 MB).";
   let sig;
   try { sig = await signals(plan.geo); } catch { $("res-sub").textContent = "Signal history not available yet."; return; }
-  const r = E.score(sig, plan);
+  const common = plans.length > 1 ? E.commonStart(plans) : null;
+  const all = plans.map((p) => E.score(sig, p, common));
+  const r = all[active];
   const s = r.summary;
   const lineText = r.line == null ? "–" : `${r.line.toFixed(1)}% of beds`;
   $("res-sub").textContent = `${NAMES[plan.geo]}, ${fmt(r.from)} to ${fmt(sig.newest_data_week)} · surge line ${lineText}`
-    + (plan.surgeMode === "relative" ? ` (its busiest ${plan.surgeTop}% of weeks)` : "");
+    + (plan.surgeMode === "relative" ? ` (its busiest ${plan.surgeTop}% of weeks)` : "")
+    + (plans.length > 1 ? ` · showing ${label(active)}` : "");
+  $("compare").hidden = plans.length < 2;
+  $("compare").querySelector("tbody").innerHTML = plans.length < 2 ? "" : all.map((x, i) => {
+    const t = x.summary;
+    return `<tr data-plan="${i}" class="${i === active ? "current" : ""}"><td>${label(i).replace(/</g, "&lt;")}</td><td>${t.caught} of ${t.surges}</td><td>${t.alreadyOn}</td><td>${t.missed}</td>`
+      + `<td>${t.falseAlarms}</td><td>${t.medianLead == null ? "–" : t.medianLead + " wk"}</td><td>${t.weeksInEffect} of ${t.weeksScored}</td></tr>`;
+  }).join("");
   const tile = (big, lab) => `<div class="tile"><div class="big">${big}</div><div class="lab">${lab}</div></div>`;
   $("tiles").innerHTML = tile(s.surges ? `${s.caught} of ${s.surges}` : "0", s.surges ? "surges caught" : "surges in this period")
     + tile(s.falseAlarms, `false alarm${s.falseAlarms === 1 ? "" : "s"}`)
@@ -321,6 +373,7 @@ async function update() {
     + (s.weeksScored && s.weeksInEffect / s.weeksScored > 0.5
       ? `This plan is on ${Math.round(100 * s.weeksInEffect / s.weeksScored)}% of the time, so it catches surges mostly by staying on. Try a higher level, more weeks in a row, or an earlier stand-down.` : "");
   drawChart(sig, r);
+  drawStrips(sig, r, all);
   $("surges").querySelector("tbody").innerHTML = r.surges.length ? r.surges.map((e) => {
     const weeks = Math.round((Date.parse(e.end) - Date.parse(e.start)) / 6048e5) + 1;
     const how = e.alreadyOn ? `Plan already on (since ${fmt(e.since)})`
@@ -399,22 +452,55 @@ function drawChart(sig, r) {
     + `<span>${sw(`<path d="M4,1 L14,11 M14,1 L4,11" stroke="${cssVar("--flag-red")}" stroke-width="2.2"/>`)}Missed surge</span>`;
 }
 
+// One row per plan under the chart: the weeks each was in effect, on the chart's time axis.
+function drawStrips(sig, r, all) {
+  const svg = $("strips"); svg.innerHTML = ""; svg.toggleAttribute("hidden", all.length < 2);  // SVG has no .hidden property
+  if (all.length < 2) return;
+  const W = 640, M = { l: 40, r: 12 }, ROW = 16, H = ROW * all.length + 2;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const from = Date.parse(r.from), to = Date.parse(sig.newest_data_week), wk = 6048e5;
+  const X = (t) => M.l + (t - from) / Math.max(1, to - from) * (W - M.l - M.r);
+  const el = (tag, a, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  all.forEach((x, k) => {
+    const y = 1 + k * ROW;
+    el("rect", { x: M.l, y: y + 2, width: W - M.l - M.r, height: ROW - 6, fill: "none", stroke: cssVar("--border") });
+    el("text", { x: M.l - 6, y: y + ROW - 5, "text-anchor": "end", class: k === active ? "current" : "" }, LETTERS[k]);
+    sig.decision_dates.forEach((d, i) => {
+      const t = Date.parse(d);
+      if (!x.replay.active[i] || t < from || t > to) return;
+      el("rect", { x: X(t - wk / 2), y: y + 2, width: Math.max(1, X(t + wk / 2) - X(t - wk / 2)), height: ROW - 6,
+                   fill: k === active ? cssVar("--accent") : cssVar("--text-secondary"), "fill-opacity": k === active ? 0.75 : 0.45 });
+    });
+  });
+}
+$("compare").addEventListener("click", (e) => {
+  const tr = e.target.closest("[data-plan]"); if (!tr) return;
+  active = +tr.dataset.plan; plan = plans[active]; renderForm(); update();
+});
+
 $("all-run").addEventListener("click", async () => {
   $("all-run").disabled = true; $("all-note").textContent = "Scoring…";
   const geos = Object.keys(NAMES).filter((g) => g !== "US");
-  const rows = [];
+  const rows = [], common = plans.length > 1 ? E.commonStart(plans) : null;
+  const totals = plans.map(() => ({ surges: 0, caught: 0, fresh: 0, fa: 0 }));
   for (const g of geos) {
-    try { const s = E.score(await signals(g), plan).summary; rows.push([g, s]); } catch { /* state missing */ }
+    let sig; try { sig = await signals(g); } catch { continue; /* state missing */ }
+    plans.forEach((p, i) => {
+      const s = E.score(sig, p, common).summary;
+      const t = totals[i]; t.surges += s.surges; t.caught += s.caught; t.fresh += s.caught - s.alreadyOn; t.fa += s.falseAlarms;
+      if (i === active) rows.push([g, s]);
+    });
   }
   rows.sort((a, b) => (b[1].caught - b[1].missed - b[1].falseAlarms) - (a[1].caught - a[1].missed - a[1].falseAlarms) || NAMES[a[0]].localeCompare(NAMES[b[0]]));
   $("all").querySelector("tbody").innerHTML = rows.map(([g, s]) => `<tr><td>${NAMES[g]}</td><td>${s.surges}</td><td>${s.caught}</td><td>${s.missed}</td><td>${s.falseAlarms}</td><td>${s.medianLead == null ? "–" : s.medianLead + " wk"}</td><td>${s.weeksInEffect}</td></tr>`).join("");
-  const tot = rows.reduce((a, [, s]) => ({ surges: a.surges + s.surges, caught: a.caught + s.caught, fa: a.fa + s.falseAlarms }), { surges: 0, caught: 0, fa: 0 });
-  $("all-note").textContent = `All states: caught ${tot.caught} of ${tot.surges} surges, with ${tot.fa} false alarms. Sorted by caught minus missed minus false alarms.`;
+  const line = (i) => `${plans.length > 1 ? label(i) + ": " : ""}caught ${totals[i].caught} of ${totals[i].surges} surges (${totals[i].fresh} not already on), with ${totals[i].fa} false alarms`;
+  $("all-note").textContent = `All states. ${plans.map((_, i) => line(i)).join("; ")}.`
+    + (plans.length > 1 ? ` Table shows ${label(active)}.` : "") + " Sorted by caught minus missed minus false alarms.";
   $("all-run").disabled = false;
 });
 
 $("geo").innerHTML = Object.entries(NAMES).sort((a, b) => (a[0] === "US" ? -1 : b[0] === "US" ? 1 : a[1].localeCompare(b[1]))).map(([g, n]) => `<option value="${g}">${n}</option>`).join("");
-plan = loadPlan(); renderForm(); update();
+({ plans, active } = loadPlans()); plan = plans[active]; setPlan(plan); renderForm(); update();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", update);
 </script>
 </body>

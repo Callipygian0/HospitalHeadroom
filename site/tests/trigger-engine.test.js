@@ -110,3 +110,15 @@ test("level condition compares CDC level codes for the chosen virus", () => {
   assert.equal(E.scoreStart(plan), null);  // levels replay from the start
   assert.deepEqual(E.replay(sig, plan, 85).firings, [1]);
 });
+
+test("plans compared over a common period: a forecast plan pushes everyone's start to the archive", () => {
+  const beds = { join: "all", minWeeks: 1, standDown: { gap: 0, weeks: 1 }, conditions: [{ signal: "occupancy", op: ">=", value: 85 }] };
+  const fc = { ...beds, conditions: [{ signal: "trend", horizon: 1, op: ">=", value: 60 }] };
+  assert.equal(E.commonStart([beds]), null);
+  assert.equal(E.commonStart([beds, fc]), E.CHANCE_FROM);
+  const sig = { decision_dates: ["2023-09-23", "2023-09-30", "2023-10-07"], occupancy: [90, 90, 90], growth: {}, chance: {},
+    actual: { weeks: ["2023-09-23", "2023-09-30", "2023-10-07"], occupancy: [90, 90, 90] }, newest_data_week: "2023-10-07" };
+  assert.deepEqual(E.replay(sig, beds, 85).firings, [0]);
+  assert.deepEqual(E.replay(sig, beds, 85, E.commonStart([beds, fc])).firings, [2]);
+  assert.equal(E.score(sig, { ...beds, surgeMode: "fixed", surgeLine: 85 }, "2023-10-01").from, "2023-10-01");
+});
