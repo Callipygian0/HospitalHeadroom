@@ -88,6 +88,9 @@
   h2 { font-size: 1.45rem; letter-spacing: -.01em; margin: 0 0 .3rem; }
   h2 { font-size: 1.3rem; margin: 0 0 .4rem; }
   .sub { color: var(--text-secondary); font-size: .85rem; margin: 0 0 .8rem; }
+  .changes { font-size: .88rem; line-height: 1.45; margin: 0 0 .8rem; padding: .35rem 0 .35rem .7rem; border-left: 3px solid var(--accent); }
+  .changes p { margin: 0; }
+  .changes .sub { margin: 0; }
   .controls { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; margin-bottom: .8rem; font-size: .9rem; }
   .controls label { display: flex; align-items: center; gap: .5rem; }
   .controls input[type="range"] { width: 9rem; accent-color: var(--accent); }
@@ -129,6 +132,7 @@
   .credit { margin-top: .4rem; }
   .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .45rem; border-radius: 0; border: 1px solid var(--rule); color: var(--text-primary); background: transparent; vertical-align: 2px; letter-spacing: .02em; }
   .exp-toggle { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+  .chart-toggle { font-size: .8rem; color: var(--text-secondary); margin: .2rem 0 .4rem; }
   .exp-toggle input { accent-color: var(--accent); width: 1rem; height: 1rem; }
   .exp-warn { margin: 0 0 .8rem; }
   .exp-warn p { margin: .3rem 0 0; }
@@ -231,6 +235,7 @@
         <label class="exp-toggle" title="Uses CDC's preliminary release, about a week fresher; may be inaccurate"><input id="exp" type="checkbox" aria-describedby="exp-warn"> Experimental: latest data</label>
       </div>
       <div class="warn exp-warn outlook-only" id="exp-warn" role="status" hidden></div>
+      <div class="changes outlook-only" id="changes" aria-live="polite" hidden></div>
       <svg id="map" viewBox="0 0 600 410" role="img" aria-labelledby="map-title"></svg>
       <div class="legend" id="legend"></div>
       <details>
@@ -246,7 +251,8 @@
       <div class="headline" id="p-headline">–</div>
       <div class="range-note" id="p-range"></div>
       <div class="range-note" id="p-peak"></div>
-      <svg id="chart" viewBox="0 0 420 220" role="img" aria-label="Occupancy history and projection"></svg>
+      <svg id="chart" viewBox="0 0 420 220" role="img" aria-label="Occupancy history, projection, and the same weeks last year"></svg>
+      <label class="exp-toggle chart-toggle"><input id="show-ly" type="checkbox" checked> Show the same weeks last year</label>
       <dl class="stat" id="p-stats"></dl>
       <table id="p-weeks"><caption class="sub" style="caption-side: top; text-align: left">Chance of being above your threshold, week by week</caption><thead><tr><th scope="col">Week ending</th><th scope="col">Median projection</th><th scope="col">80% range</th><th scope="col">Chance above</th></tr></thead><tbody></tbody></table>
       <ul class="flags" id="p-flags"></ul>
@@ -331,7 +337,7 @@ const BINS = [0.2, 0.4, 0.6, 0.8];  // probability bin edges
 const SVGNS = "http://www.w3.org/2000/svg";
 const TILE = 46, GAP = 4, X0 = 8, Y0 = 8;
 
-const state = { data: null, base: null, exp: null, thr: 0.90, win: 2, sel: "US", hist: {}, mode: "outlook" };
+const state = { data: null, base: null, exp: null, prev: null, showLY: localStorage.getItem("headroom.lastYear") !== "off", thr: 0.90, win: 2, sel: "US", hist: {}, mode: "outlook" };
 const $ = (id) => document.getElementById(id);
 const pct = (x, d = 0) => x == null ? "–" : (100 * x).toFixed(d) + "%";
 const fmtDate = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -434,11 +440,11 @@ function peakNote(s, thr, n, floor, ceil) {
     : "Highest this week: the following weeks are expected to be lower, so a longer window doesn't raise this figure.";
 }
 
-function within(s, thr, n) {
+function within(s, thr, n, doc = state.data) {
   if (!s || !s.weeks) return null;
-  const t = state.data.thresholds.findIndex((x) => Math.abs(x - thr) < 1e-9);
+  const t = doc.thresholds.findIndex((x) => Math.abs(x - thr) < 1e-9);
   if (t < 0) return null;
-  const ref = state.data.forecast_reference_date;
+  const ref = doc.forecast_reference_date;
   const anchor = ref ? new Date(ref + "T00:00:00Z").getTime() : new Date(s.observed_week + "T00:00:00Z").getTime() + 7 * 864e5;
   const end = anchor + (n - 1) * 7 * 864e5;
   const ps = s.weeks.map((w, i) => [new Date(w + "T00:00:00Z").getTime(), s.exceed[t][i]]).filter(([w]) => w <= end).map(([, p]) => p);
@@ -518,6 +524,39 @@ function render() {
   }
   renderTable();
   renderPanel();
+  renderChanges();
+}
+
+// What changed since the last update: compares with the last outlook published from
+// different inputs (outlook_previous.json, rebuilt from the forecast ledger), at the
+// threshold and window the reader has chosen. Moves under 5 points are not listed.
+const MOVE = 0.05;
+function renderChanges() {
+  const box = $("changes"); const d = state.data; const p = state.prev;
+  if (!p || !d || d.experimental) { box.hidden = true; return; }
+  const [floor, ceil] = d.probability_floor_ceiling;
+  const latest = (doc) => Object.values(doc.states).map((s) => s.observed_week).filter(Boolean).sort().pop();
+  const news = [];
+  if (latest(d) !== p.observed_week) news.push(`CDC hospital data for the week ending ${fmtDate(latest(d))}`);
+  if (d.forecast_reference_date !== p.forecast_reference_date) news.push(`CDC's flu forecast for the week of ${fmtDate(d.forecast_reference_date)}`);
+  const moves = GRID.map(([g]) => {
+    const a = within(p.states[g], state.thr, state.win, p), b = within(d.states[g], state.thr, state.win);
+    return a && b ? { g, a: a[0], b: b[0], dd: b[0] - a[0] } : null;
+  }).filter(Boolean);
+  const link = (m) => `<a href="#${m.g}" data-geo="${m.g}">${NAMES[m.g]}</a> ${probText(m.a, floor, ceil)} → ${probText(m.b, floor, ceil)}`;
+  const up = moves.filter((m) => m.dd >= MOVE).sort((x, y) => y.dd - x.dd);
+  const down = moves.filter((m) => m.dd <= -MOVE).sort((x, y) => x.dd - y.dd);
+  const list = (ms) => ms.slice(0, 3).map(link).join(", ") + (ms.length > 3 ? ` and ${ms.length - 3} more` : "");
+  const us = d.states.US, pu = p.states.US;
+  const nat = us && pu && us.occupancy_now != null && pu.occupancy_now != null
+    ? ` Nationally, ${pct(pu.occupancy_now, 1)} → ${pct(us.occupancy_now, 1)} of staffed beds occupied.` : "";
+  const what = `Chance of passing ${Math.round(state.thr * 100)}% within ${state.win === 1 ? "1 week" : state.win + " weeks"}`;
+  const moved = up.length || down.length
+    ? [up.length ? `${what}, up: ${list(up)}.` : "", down.length ? `${up.length ? "Down" : what + ", down"}: ${list(down)}.` : ""].filter(Boolean).join(" ")
+    : `${what}: no state moved by 5 points or more.`;
+  box.innerHTML = `<p><strong>Since the last update</strong>${news.length ? `: new ${news.join(" and ")}.` : "."}${nat}</p><p>${moved}</p>`
+    + `<p class="sub">Compared with the outlook published ${fmtDate(p.recorded_at.slice(0, 10))} (hospital data to ${fmtDate(p.observed_week)}).</p>`;
+  box.hidden = false;
 }
 
 function renderStrainTiles() {
@@ -653,9 +692,14 @@ function drawChart(s, hist) {
   const allX = [...past.map((p) => p[0]), ...proj.map((p) => p[0])];
   if (!allX.length) return;
   const ts = (iso) => new Date(iso + "T00:00:00Z").getTime();
+  // same week last year: 52 weeks back (364 days keeps the Saturday week-ending)
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const byWeek = new Map(hist && state.showLY ? hist.weeks.map((w, i) => [w, hist.occupancy[i]]) : []);
+  const lastYear = allX.map((x) => [x, byWeek.get(iso(ts(x) - 364 * 864e5))]);
+  const ly = (x) => { const v = lastYear.find((p) => p[0] === x); return v ? v[1] : null; };
   const xMin = ts(allX[0]), xMax = ts(allX[allX.length - 1]);
   // pad around the threshold so its label never clips the plot edge
-  const ys = [...past.map((p) => p[1]), ...proj.flatMap((p) => [p[1], p[3]]), state.thr + 0.02, state.thr - 0.01];
+  const ys = [...past.map((p) => p[1]), ...proj.flatMap((p) => [p[1], p[3]]), ...lastYear.map((p) => p[1]).filter((v) => v != null), state.thr + 0.02, state.thr - 0.01];
   let yMin = Math.floor(Math.min(...ys) * 20) / 20, yMax = Math.ceil(Math.max(...ys) * 20) / 20;
   if (yMax - yMin < 0.1) yMax = yMin + 0.1;
   const X = (iso) => M.l + (ts(iso) - xMin) / Math.max(1, xMax - xMin) * (W - M.l - M.r);
@@ -687,6 +731,12 @@ function drawChart(s, hist) {
     const med = proj.map((p) => `${X(p[0])},${Y(p[2])}`); if (lastObs) med.unshift(`${X(lastObs[0])},${Y(lastObs[1])}`);
     el("polyline", { points: med.join(" "), fill: "none", stroke: cssVar("--proj"), "stroke-width": 2, "stroke-dasharray": "5 4", "stroke-linecap": "round" });
   }
+  // last year: thin, recessive, broken where a week is missing; labelled at its right end
+  const segs = [[]];
+  for (const [x, v] of lastYear) { if (v == null) { if (segs[segs.length - 1].length) segs.push([]); } else segs[segs.length - 1].push(`${X(x)},${Y(v)}`); }
+  for (const pts of segs) if (pts.length > 1) el("polyline", { class: "last-year", points: pts.join(" "), fill: "none", stroke: cssVar("--text-secondary"), "stroke-width": 1.5, "stroke-opacity": 0.6, "stroke-linejoin": "round" });
+  const lyEnd = [...lastYear].reverse().find((p) => p[1] != null);
+  if (lyEnd) el("text", { x: X(lyEnd[0]) - 2, y: Y(lyEnd[1]) + (lyEnd[1] > (past.length ? past[past.length - 1][1] : 0) ? -6 : 14), "text-anchor": "end" }, "last year");
   // history line
   if (past.length) el("polyline", { points: past.map((p) => `${X(p[0])},${Y(p[1])}`).join(" "), fill: "none", stroke: cssVar("--line"), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
   if (prelim) {
@@ -696,8 +746,9 @@ function drawChart(s, hist) {
   el("line", { x1: M.l, x2: W - M.r, y1: Y(state.thr), y2: Y(state.thr), stroke: cssVar("--threshold"), "stroke-width": 1.5, "stroke-dasharray": "6 4" });
   el("text", { x: M.l + 4, y: Y(state.thr) - 5, style: `fill:${cssVar("--threshold")}` }, `Your threshold: ${Math.round(state.thr * 100)}%`);
   // hover crosshair
-  const pts = [...past.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[1], 1)} occupied${p === prelim ? " (preliminary)" : ""}` })),
-               ...proj.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[2], 1)} projected (80% range ${pct(p[1], 1)}–${pct(p[3], 1)})` }))];
+  const lyTxt = (x) => ly(x) != null ? ` · last year ${pct(ly(x), 1)}` : "";
+  const pts = [...past.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[1], 1)} occupied${p === prelim ? " (preliminary)" : ""}${lyTxt(p[0])}` })),
+               ...proj.map((p) => ({ x: p[0], txt: `${fmtDate(p[0])}: ${pct(p[2], 1)} projected (80% range ${pct(p[1], 1)}–${pct(p[3], 1)})${lyTxt(p[0])}` }))];
   const cross = el("line", { y1: M.t, y2: H - M.b, stroke: cssVar("--text-secondary"), "stroke-width": 1, visibility: "hidden" });
   const hit = el("rect", { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: "transparent" });
   hit.addEventListener("mousemove", (e) => {
@@ -734,6 +785,15 @@ function openAreas(geo, virus) {
     ? `<strong>Statewide beds:</strong> ${pct(s.occupancy_now, 1)} of staffed beds occupied, week ending ${fmtDate(s.observed_week)}${trend ? ` · statewide CDC trend: ${trend}` : ""}. Bed figures exist for the whole state only.`
     : "", virus });
 }
+$("show-ly").checked = state.showLY;
+$("show-ly").addEventListener("change", (e) => {
+  state.showLY = e.target.checked;
+  try { localStorage.setItem("headroom.lastYear", state.showLY ? "on" : "off"); } catch {}
+  renderPanel();
+});
+$("changes").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-geo]"); if (a) { e.preventDefault(); select(a.dataset.geo); $("panel").scrollIntoView({ behavior: "smooth", block: "start" }); }
+});
 document.querySelector("#state-table").addEventListener("click", (e) => {
   const a = e.target.closest("a[data-geo]"); if (a) { e.preventDefault(); select(a.dataset.geo); $("panel").scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
@@ -788,6 +848,7 @@ fetch("data/outlook.json").then((r) => r.json()).then((d) => {
   else $("mode-row-strains").disabled = true;
   setMeta();
   applyHash().then((ok) => { if (!ok) select("US", false); });
+  fetch("data/outlook_previous.json").then((r) => r.ok ? r.json() : null).then((p) => { state.prev = p; render(); }).catch(() => {});
 }).catch(() => { $("meta").textContent = "Data not yet published."; });
 </script>
 </body>

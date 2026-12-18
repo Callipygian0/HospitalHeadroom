@@ -185,3 +185,58 @@ def _record_naive(con, doc, store_con, snapshot_id, code_version, now) -> int:
     if rows:
         con.executemany(f"INSERT INTO ledger VALUES ({', '.join('?' * 17)})", rows)
     return len(rows)
+
+
+# ---------------------------------------------------------------- what changed
+
+PREVIOUS = "outlook_previous.json"
+
+
+def previous_outlook(con: duckdb.DuckDBPyConnection, current: dict, kind: str = "default") -> dict | None:
+    """The last outlook the site published from different inputs (an older
+    forecast round or older hospital week), rebuilt from the ledger in the
+    outlook file's own shape, so the site can show what changed for any
+    threshold and window. Re-runs on the same inputs don't count as a change.
+    None if there is no such outlook yet."""
+    cur = (_d(current.get("forecast_reference_date")),
+           max((_d(s.get("observed_week")) for s in current["states"].values() if s.get("observed_week")), default=None))
+    pick = con.execute("""
+        SELECT recorded_at, content_sha256 FROM (
+            SELECT recorded_at, content_sha256, forecast_reference_date AS ref, max(observed_week) AS obs
+            FROM ledger WHERE kind = ? GROUP BY ALL)
+        WHERE ref IS DISTINCT FROM ? OR obs IS DISTINCT FROM ?
+        ORDER BY recorded_at DESC LIMIT 1""", [kind, cur[0], cur[1]]).fetchone()
+    if not pick:
+        return None
+    rows = con.execute("""
+        SELECT geo, observed_week, occupancy_now, target_week, thresholds, exceed, forecast_reference_date
+        FROM ledger WHERE kind = ? AND recorded_at = ? AND content_sha256 = ?
+        ORDER BY geo, target_week""", [kind, pick[0], pick[1]]).fetchall()
+    states: dict[str, dict] = {}
+    thresholds, ref = None, None
+    for geo, obs, occ, wk, ths, ex, r in rows:
+        thresholds, ref = ths, r
+        s = states.setdefault(geo, {"observed_week": obs.isoformat() if obs else None, "occupancy_now": occ,
+                                    "weeks": [], "exceed": [[] for _ in ths]})
+        s["weeks"].append(wk.isoformat())
+        for i, p in enumerate(ex):
+            s["exceed"][i].append(p)
+    return {
+        "recorded_at": pick[0].isoformat(timespec="seconds"),
+        "forecast_reference_date": ref.isoformat() if ref else None,
+        "observed_week": max((s["observed_week"] for s in states.values() if s["observed_week"]), default=None),
+        "thresholds": thresholds,
+        "states": states,
+    }
+
+
+def write_previous(con: duckdb.DuckDBPyConnection, marts: Path) -> bool:
+    """Write marts/outlook_previous.json beside outlook.json (removed if there is nothing to compare)."""
+    out = marts / PREVIOUS
+    cur_path = marts / OUTLOOKS["default"]
+    prev = previous_outlook(con, json.loads(cur_path.read_text())) if cur_path.exists() else None
+    if prev is None:
+        out.unlink(missing_ok=True)
+        return False
+    out.write_text(json.dumps(prev, separators=(",", ":")))
+    return True
