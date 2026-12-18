@@ -1,0 +1,434 @@
+{
+ "xcorr": {
+  "covid": {
+   "-3": 0.062,
+   "-2": 0.08,
+   "-1": 0.113,
+   "0": 0.29,
+   "1": 0.318,
+   "2": 0.241,
+   "3": 0.175,
+   "4": 0.129
+  },
+  "flu": {
+   "-3": 0.177,
+   "-2": 0.219,
+   "-1": 0.282,
+   "0": 0.445,
+   "1": 0.502,
+   "2": 0.391,
+   "3": 0.267,
+   "4": 0.193
+  },
+  "rsv": {
+   "-3": 0.114,
+   "-2": 0.119,
+   "-1": 0.132,
+   "0": 0.21,
+   "1": 0.19,
+   "2": 0.179,
+   "3": 0.134,
+   "4": 0.128
+  },
+  "resp_total": {
+   "-3": 0.127,
+   "-2": 0.156,
+   "-1": 0.217,
+   "0": 0.414,
+   "1": 0.515,
+   "2": 0.408,
+   "3": 0.28,
+   "4": 0.191
+  },
+  "occupancy": {
+   "-3": 0.075,
+   "-2": 0.141,
+   "-1": 0.048,
+   "0": -0.154,
+   "1": 0.083,
+   "2": 0.143,
+   "3": 0.088,
+   "4": 0.006
+  }
+ },
+ "peaks": {
+  "covid": {
+   "n": 201,
+   "median": 1.0,
+   "mean": 2.24,
+   "share_ed_first": 0.84,
+   "share_same": 0.1,
+   "share_beds_first": 0.06
+  },
+  "flu": {
+   "n": 204,
+   "median": 1.0,
+   "mean": 1.01,
+   "share_ed_first": 0.84,
+   "share_same": 0.11,
+   "share_beds_first": 0.05
+  },
+  "rsv": {
+   "n": 96,
+   "median": 2.0,
+   "mean": 2.09,
+   "share_ed_first": 0.8,
+   "share_same": 0.1,
+   "share_beds_first": 0.09
+  }
+ },
+ "forecast": {
+  "covid": {
+   "1": {
+    "n": 9535,
+    "rmse": {
+     "persist": 0.2724,
+     "momentum": 0.2736,
+     "momentum+ED": 0.2483
+    },
+    "skill_momentum_vs_persist": -0.009,
+    "ed_gain_vs_momentum": 0.176,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.319,
+     "2023": 0.434,
+     "2024": 0.078,
+     "2025": 0.16,
+     "2026": 0.142
+    },
+    "coef": {
+     "c": -0.002,
+     "dy_last": -0.229,
+     "de0": 0.643,
+     "de1": 0.961
+    }
+   },
+   "2": {
+    "n": 9486,
+    "rmse": {
+     "persist": 0.3529,
+     "momentum": 0.3579,
+     "momentum+ED": 0.2924
+    },
+    "skill_momentum_vs_persist": -0.028,
+    "ed_gain_vs_momentum": 0.332,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.483,
+     "2023": 0.593,
+     "2024": 0.223,
+     "2025": 0.295,
+     "2026": 0.25
+    },
+    "coef": {
+     "c": -0.006,
+     "dy_last": -0.241,
+     "de0": 1.475,
+     "de1": 1.423
+    }
+   },
+   "3": {
+    "n": 9435,
+    "rmse": {
+     "persist": 0.4302,
+     "momentum": 0.4376,
+     "momentum+ED": 0.3409
+    },
+    "skill_momentum_vs_persist": -0.035,
+    "ed_gain_vs_momentum": 0.393,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.504,
+     "2023": 0.645,
+     "2024": 0.275,
+     "2025": 0.352,
+     "2026": 0.294
+    },
+    "coef": {
+     "c": -0.012,
+     "dy_last": -0.228,
+     "de0": 2.095,
+     "de1": 1.746
+    }
+   }
+  },
+  "flu": {
+   "1": {
+    "n": 9535,
+    "rmse": {
+     "persist": 0.3987,
+     "momentum": 0.4013,
+     "momentum+ED": 0.3328
+    },
+    "skill_momentum_vs_persist": -0.013,
+    "ed_gain_vs_momentum": 0.313,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.358,
+     "2023": 0.275,
+     "2024": 0.347,
+     "2025": 0.305,
+     "2026": 0.263
+    },
+    "coef": {
+     "c": 0.016,
+     "dy_last": -0.181,
+     "de0": 0.547,
+     "de1": 1.069
+    }
+   },
+   "2": {
+    "n": 9486,
+    "rmse": {
+     "persist": 0.5844,
+     "momentum": 0.5798,
+     "momentum+ED": 0.4137
+    },
+    "skill_momentum_vs_persist": 0.016,
+    "ed_gain_vs_momentum": 0.491,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.538,
+     "2023": 0.459,
+     "2024": 0.517,
+     "2025": 0.485,
+     "2026": 0.412
+    },
+    "coef": {
+     "c": 0.025,
+     "dy_last": -0.162,
+     "de0": 1.553,
+     "de1": 1.374
+    }
+   },
+   "3": {
+    "n": 9435,
+    "rmse": {
+     "persist": 0.7641,
+     "momentum": 0.75,
+     "momentum+ED": 0.5205
+    },
+    "skill_momentum_vs_persist": 0.037,
+    "ed_gain_vs_momentum": 0.518,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.589,
+     "2023": 0.496,
+     "2024": 0.523,
+     "2025": 0.498,
+     "2026": 0.45
+    },
+    "coef": {
+     "c": 0.035,
+     "dy_last": -0.077,
+     "de0": 2.424,
+     "de1": 1.4
+    }
+   }
+  },
+  "rsv": {
+   "1": {
+    "n": 6204,
+    "rmse": {
+     "persist": 0.4519,
+     "momentum": 0.4457,
+     "momentum+ED": 0.4241
+    },
+    "skill_momentum_vs_persist": 0.027,
+    "ed_gain_vs_momentum": 0.094,
+    "ed_gain_by_heldout_season": {
+     "2023": -0.051,
+     "2024": 0.172,
+     "2025": 0.109,
+     "2026": 0.06
+    },
+    "coef": {
+     "c": 0.013,
+     "dy_last": -0.266,
+     "de0": 1.428,
+     "de1": 1.408
+    }
+   },
+   "2": {
+    "n": 6158,
+    "rmse": {
+     "persist": 0.5611,
+     "momentum": 0.5615,
+     "momentum+ED": 0.5089
+    },
+    "skill_momentum_vs_persist": -0.001,
+    "ed_gain_vs_momentum": 0.179,
+    "ed_gain_by_heldout_season": {
+     "2023": -0.061,
+     "2024": 0.272,
+     "2025": 0.207,
+     "2026": 0.109
+    },
+    "coef": {
+     "c": 0.017,
+     "dy_last": -0.282,
+     "de0": 2.507,
+     "de1": 2.399
+    }
+   },
+   "3": {
+    "n": 6106,
+    "rmse": {
+     "persist": 0.6551,
+     "momentum": 0.6649,
+     "momentum+ED": 0.5866
+    },
+    "skill_momentum_vs_persist": -0.03,
+    "ed_gain_vs_momentum": 0.222,
+    "ed_gain_by_heldout_season": {
+     "2023": -0.078,
+     "2024": 0.311,
+     "2025": 0.256,
+     "2026": 0.14
+    },
+    "coef": {
+     "c": 0.014,
+     "dy_last": -0.205,
+     "de0": 3.52,
+     "de1": 2.895
+    }
+   }
+  },
+  "resp_total": {
+   "1": {
+    "n": 9535,
+    "rmse": {
+     "persist": 0.2506,
+     "momentum": 0.2523,
+     "momentum+ED": 0.2121
+    },
+    "skill_momentum_vs_persist": -0.014,
+    "ed_gain_vs_momentum": 0.294,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.219,
+     "2023": 0.37,
+     "2024": 0.295,
+     "2025": 0.328,
+     "2026": 0.239
+    },
+    "coef": {
+     "c": -0.001,
+     "dy_last": -0.122,
+     "de0": 0.305,
+     "de1": 0.781
+    }
+   },
+   "2": {
+    "n": 9486,
+    "rmse": {
+     "persist": 0.3652,
+     "momentum": 0.3648,
+     "momentum+ED": 0.258
+    },
+    "skill_momentum_vs_persist": 0.002,
+    "ed_gain_vs_momentum": 0.5,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.38,
+     "2023": 0.57,
+     "2024": 0.54,
+     "2025": 0.545,
+     "2026": 0.404
+    },
+    "coef": {
+     "c": -0.005,
+     "dy_last": -0.105,
+     "de0": 1.011,
+     "de1": 1.053
+    }
+   },
+   "3": {
+    "n": 9435,
+    "rmse": {
+     "persist": 0.4759,
+     "momentum": 0.4722,
+     "momentum+ED": 0.3164
+    },
+    "skill_momentum_vs_persist": 0.015,
+    "ed_gain_vs_momentum": 0.551,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.443,
+     "2023": 0.626,
+     "2024": 0.589,
+     "2025": 0.589,
+     "2026": 0.448
+    },
+    "coef": {
+     "c": -0.008,
+     "dy_last": -0.05,
+     "de0": 1.627,
+     "de1": 1.146
+    }
+   }
+  },
+  "occupancy": {
+   "1": {
+    "n": 9535,
+    "rmse": {
+     "persist": 2.4838,
+     "momentum": 2.3412,
+     "momentum+ED": 2.2994
+    },
+    "skill_momentum_vs_persist": 0.112,
+    "ed_gain_vs_momentum": 0.035,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.047,
+     "2023": 0.033,
+     "2024": 0.05,
+     "2025": 0.018,
+     "2026": 0.022
+    },
+    "coef": {
+     "c": 0.029,
+     "dy_last": -0.298,
+     "de0": -3.828,
+     "de1": 2.733
+    }
+   },
+   "2": {
+    "n": 9486,
+    "rmse": {
+     "persist": 2.8045,
+     "momentum": 2.5931,
+     "momentum+ED": 2.5433
+    },
+    "skill_momentum_vs_persist": 0.145,
+    "ed_gain_vs_momentum": 0.038,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.012,
+     "2023": 0.03,
+     "2024": 0.059,
+     "2025": 0.041,
+     "2026": 0.007
+    },
+    "coef": {
+     "c": 0.024,
+     "dy_last": -0.383,
+     "de0": -3.412,
+     "de1": 4.482
+    }
+   },
+   "3": {
+    "n": 9435,
+    "rmse": {
+     "persist": 2.9019,
+     "momentum": 2.6198,
+     "momentum+ED": 2.5648
+    },
+    "skill_momentum_vs_persist": 0.185,
+    "ed_gain_vs_momentum": 0.042,
+    "ed_gain_by_heldout_season": {
+     "2022": 0.056,
+     "2023": 0.066,
+     "2024": 0.062,
+     "2025": 0.024,
+     "2026": -0.025
+    },
+    "coef": {
+     "c": 0.031,
+     "dy_last": -0.465,
+     "de0": -0.946,
+     "de1": 4.282
+    }
+   }
+  }
+ }
+}
