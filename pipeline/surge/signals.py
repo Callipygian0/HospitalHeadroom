@@ -16,6 +16,8 @@ data/signals/<XX>.json:
                         Headroom's "at least" chance of passing the threshold within
                         N weeks, as the site would have shown it; null when no
                         CDC flu forecast was published (before Oct 2023, summers)
+    level.{flu,covid,rsv}   CDC admission level in the known week, 0 = Very Low ..
+                        4 = Very High, from CDC's rate and CDC's cut-offs (levels.py)
     trend               {"0"|"1"|"2"|"3": [% or null]} CDC FluSight ensemble's chance that
                         the state's weekly flu admission rate rises ("increase" or
                         "large increase") from the last reported week to N weeks after
@@ -33,7 +35,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import config, model
+from . import config, levels, model
 
 log = logging.getLogger(__name__)
 
@@ -62,12 +64,16 @@ def _weekly(con: duckdb.DuckDBPyConnection) -> dict[tuple[str, date], dict]:
             max(value) FILTER (metric = 'inpatient_beds_occupied') / nullif(max(value) FILTER (metric = 'inpatient_beds'), 0),
             max(value) FILTER (metric = 'flu_admissions'),
             max(value) FILTER (metric = 'covid_admissions'),
-            max(value) FILTER (metric = 'rsv_admissions')
+            max(value) FILTER (metric = 'rsv_admissions'),
+            max(value) FILTER (metric = 'flu_admission_rate'),
+            max(value) FILTER (metric = 'covid_admission_rate'),
+            max(value) FILTER (metric = 'rsv_admission_rate')
         FROM obs_all GROUP BY ALL
     """).fetchall()
     # More beds occupied than staffed is a reporting error (e.g. DE, Dec 2022 at 114%): treat as unknown.
-    return {(g, w): {"occ": o if o is None or o <= 1.0 else None, "flu": f, "covid": c, "rsv": r}
-            for g, w, o, f, c, r in rows}
+    return {(g, w): {"occ": o if o is None or o <= 1.0 else None, "flu": f, "covid": c, "rsv": r,
+                     "rate": {"flu": rf, "covid": rc, "rsv": rr}}
+            for g, w, o, f, c, r, rf, rc, rr in rows}
 
 
 def _growth(now: dict | None, prev: dict | None, key: str) -> float | None:
@@ -143,6 +149,7 @@ def build(con: duckdb.DuckDBPyConnection, out: Path, today: date, states: tuple[
     def pct(x):
         return None if x is None else round(100 * x, 1)
 
+    cuts = levels.thresholds()
     out.mkdir(parents=True, exist_ok=True)
     actual_weeks = [w for w in sorted({w for _, w in weekly}) if w >= SIGNALS_START - timedelta(days=28)]
     for geo in states:
@@ -166,6 +173,8 @@ def build(con: duckdb.DuckDBPyConnection, out: Path, today: date, states: tuple[
                 }
                 for th in CHANCE_THRESHOLDS
             },
+            "level": {v: [levels.level(((r or {}).get("rate") or {}).get(v), cuts.get((v, geo))) for r in rows]
+                      for v in levels.VIRUSES},
             "trend": {str(h): [pct(trend.get((geo, d, h))) for d in dates] for h in TREND_HORIZONS},
             "actual": {
                 "weeks": [w.isoformat() for w in actual_weeks],

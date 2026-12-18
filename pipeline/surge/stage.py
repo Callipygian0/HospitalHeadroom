@@ -9,7 +9,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import config, store
+from . import config, levels, store
 from .metrics import (
     NHSN_GEO_COLUMN,
     NHSN_METRICS,
@@ -19,7 +19,7 @@ from .metrics import (
 
 log = logging.getLogger(__name__)
 
-STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "fluview_strains")  # census is snapshotted, staged later
+STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "fluview_strains", "cdc_levels")  # census is snapshotted, staged later
 
 
 class SchemaError(RuntimeError):
@@ -191,6 +191,42 @@ def load_fluview(con: duckdb.DuckDBPyConnection, json_path: Path, issue_date: da
     return len(rows)
 
 
+def load_cdc_levels(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: date, snapshot_id: str,
+                    table: str = "incoming") -> int:
+    """CDC's published admission levels -> cdc_level_<virus> (0 = Very Low .. 4 = Very High)
+    and the rate each was assigned from, cdc_level_rate_<virus>."""
+    con.execute(
+        "CREATE OR REPLACE TEMP TABLE _raw AS SELECT * FROM read_csv(?, all_varchar = true, header = true)",
+        [str(csv_path)],
+    )
+    cols = {r[0] for r in con.execute("DESCRIBE _raw").fetchall()}
+    need = [NHSN_GEO_COLUMN, NHSN_WEEK_COLUMN] + [
+        f"totalconf{c}newadmper100k{s}" for c in levels.CDC_COLUMN.values() for s in ("", "level")]
+    missing = [c for c in need if c not in cols]
+    if missing:
+        raise SchemaError(f"{csv_path.name}: missing expected columns {missing}")
+    codes = " ".join(f"WHEN '{n.lower()}' THEN {i}" for i, n in enumerate(levels.NAMES))
+    parts = []
+    for v, c in levels.CDC_COLUMN.items():
+        parts.append(f"SELECT geo, target_week, 'cdc_level_{v}' AS metric, "
+                     f"CAST(CASE lower(trim(totalconf{c}newadmper100klevel)) {codes} END AS DOUBLE) AS value FROM _n")
+        parts.append(f"SELECT geo, target_week, 'cdc_level_rate_{v}', TRY_CAST(totalconf{c}newadmper100k AS DOUBLE) FROM _n")
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _n AS
+        SELECT *, CASE upper(trim({NHSN_GEO_COLUMN})) WHEN 'USA' THEN 'US' ELSE upper(trim({NHSN_GEO_COLUMN})) END AS geo,
+               CAST(TRY_CAST({NHSN_WEEK_COLUMN} AS TIMESTAMP) AS DATE) AS target_week
+        FROM _raw
+    """)
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE {table} AS
+        SELECT 'cdc_levels' AS source, metric, geo, target_week,
+               DATE '{issue_date.isoformat()}' AS issue_date, value, '{snapshot_id}' AS snapshot_id
+        FROM ({" UNION ALL ".join(parts)})
+        WHERE geo IS NOT NULL AND target_week IS NOT NULL AND value IS NOT NULL
+    """)
+    return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
 def apply_snapshot(con: duckdb.DuckDBPyConnection, folder: Path) -> dict[str, int]:
     """Stage one raw snapshot folder into `obs`. Returns rows added per source."""
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -201,6 +237,8 @@ def apply_snapshot(con: duckdb.DuckDBPyConnection, folder: Path) -> dict[str, in
             continue
         if name == "fluview_strains":
             load_fluview(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
+        elif name == "cdc_levels":
+            load_cdc_levels(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_rt":
             load_rt(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         else:

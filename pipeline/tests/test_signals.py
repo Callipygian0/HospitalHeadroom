@@ -64,3 +64,18 @@ def test_trend_is_flusight_chance_of_rise(tmp_path):
     i = d["decision_dates"].index("2024-01-06")
     assert d["trend"]["0"][i] == 50.0 and d["trend"]["1"][i] == 50.0
     assert d["trend"]["2"][i] is None and d["trend"]["0"][i + 1] is None
+
+
+def test_level_uses_cdc_cutoffs_on_known_week(tmp_path):
+    con = store.connect(empty=True)
+    forecasts.load_into(con, tmp_path / "none.parquet")
+    start = date(2022, 10, 1)
+    for i, rate in enumerate([0.5, 1.5, 3.0, 9.0, 13.0]):  # WA flu cut-offs 1.04, 2.38, 8.47, 11.96
+        wk = start + timedelta(days=7 * i)
+        _week(con, "WA", wk, 0.8, 100)
+        con.execute("INSERT INTO obs VALUES ('nhsn', 'flu_admission_rate', 'WA', ?, ?, ?, 's')", [wk, wk + timedelta(days=10), rate])
+    signals.build(con, tmp_path, date(2022, 11, 12), states=("WA",))
+    d = json.loads((tmp_path / "WA.json").read_text())
+    i = d["decision_dates"].index("2022-10-15")  # knows 2022-10-01
+    assert d["level"]["flu"][i:i + 5] == [0, 1, 2, 3, 4]
+    assert d["level"]["covid"][i] is None  # no rate: unknown

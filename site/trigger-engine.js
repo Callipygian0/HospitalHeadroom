@@ -30,6 +30,7 @@
     if (c.signal === "occupancy") return sig.occupancy;
     if (c.signal === "growth") return sig.growth[c.virus || "resp"];
     if (c.signal === "chance") return ((sig.chance[String(c.threshold)] || {})[String(c.window)]) || sig.decision_dates.map(() => null);
+    if (c.signal === "level") return ((sig.level || {})[c.virus || "flu"]) || sig.decision_dates.map(() => null);
     if (c.signal === "trend") return ((sig.trend || {})[String(c.horizon)]) || sig.decision_dates.map(() => null);
     throw new Error("unknown signal " + c.signal);
   }

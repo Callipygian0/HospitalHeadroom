@@ -90,6 +90,9 @@ SOURCES: tuple[Source, ...] = (
     # Preliminary mid-week release of the same data; snapshotted for its
     # vintage value, not yet used in marts.
     _socrata("nhsn_prelim", "mpgq-jmmr", required=False),
+    # CDC's published admission levels (from April 2026, never revised). Used
+    # only to check that our copy of CDC's cut-offs still reproduces them.
+    _socrata("cdc_levels", "vdzy-6i9v", required=False),
     # CDC Current Epidemic Trends (Rt), from ED visits: state nowcasts (horizon 0)
     # for COVID-19, flu and RSV. Shown in the state panel, credited to CDC.
     Source(
