@@ -170,17 +170,28 @@
   #hsa-dialog td:first-child { min-width: 9rem; }
   #hsa-dialog td.nowrap { white-space: nowrap; }
   #hsa-dialog .hsa-table-wrap { overflow-x: auto; }
-  @media (max-width: 600px) { #hsa-dialog th:nth-child(2), #hsa-dialog td:nth-child(2) { display: none; } }
+  @media (max-width: 600px) {
+    #hsa-dialog .hsa-table-wrap th:nth-child(2), #hsa-dialog .hsa-table-wrap td:nth-child(2) { display: none; }
+    #hsa-dialog .hsa-tip { font-size: .74rem; }
+    #hsa-dialog .hsa-tip table { font-size: .72rem; }
+    #hsa-dialog .hsa-tip td:last-child { white-space: normal; }
+  }
   #hsa-dialog th.n, #hsa-dialog td.n { text-align: right; font-variant-numeric: tabular-nums; }
   #hsa-dialog .legend-title { color: var(--text-primary); }
   #hsa-dialog .legend-arrows { margin-left: .4rem; }
   #hsa-dialog .seg button:disabled { opacity: .4; cursor: default; }
+  #hsa-dialog .hsa-fallback { border-left: 3px solid var(--accent); padding: .35rem .7rem; margin: .6rem 0 0; font-size: .88rem; }
   #hsa-dialog tr.hl td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
   #hsa-dialog .strip { display: inline-flex; gap: 2px; }
   #hsa-dialog .strip i { width: 10px; height: 14px; border-radius: 2px; display: inline-block; }
   #hsa-dialog .strip i.cur { outline: 2px solid var(--text-primary); outline-offset: 1px; }
   #hsa-dialog .note { font-size: .8rem; color: var(--text-secondary); margin: .7rem 0 0; }
-  #hsa-tip { z-index: 1000; }
+  /* inside the dialog: a modal dialog sits in the top layer, above anything outside it */
+  #hsa-dialog .hsa-tip { z-index: 10; max-width: min(22rem, calc(100vw - 16px)); pointer-events: none; }
+  #hsa-dialog .hsa-tip .sub { font-size: .78rem; margin: 0; }
+  #hsa-dialog .hsa-tip table { font-size: .8rem; margin-top: .3rem; width: auto; }
+  #hsa-dialog .hsa-tip th, #hsa-dialog .hsa-tip td { padding: .1rem .4rem; border-bottom: 0; white-space: nowrap; }
+  #hsa-dialog .hsa-tip tr.cur th, #hsa-dialog .hsa-tip tr.cur td { font-weight: 700; }
 </style>
 </head>
 <body>
@@ -275,6 +286,8 @@
       <span class="week"><button type="button" id="hsa-prev" aria-label="Earlier week">◀</button><strong id="hsa-week" aria-live="polite"></strong><button type="button" id="hsa-next" aria-label="Later week">▶</button></span>
     </div>
     <div class="warn" id="hsa-stale" role="status" hidden></div>
+    <p class="hsa-fallback" id="hsa-fallback" role="status" hidden></p>
+    <p class="sub hsa-hint">Hover over or tap an area for its figures.</p>
     <svg id="hsa-map" role="img" aria-describedby="hsa-map-desc"></svg>
     <div class="hsa-legend" id="hsa-legend"></div>
     <p class="sub"><span id="hsa-coverage"></span> <span id="hsa-rt-note"></span></p>
@@ -282,13 +295,13 @@
       <summary>Table of all <span id="hsa-count"></span>, <span id="hsa-sortnote">highest level first</span></summary>
       <div class="hsa-table-wrap"><table><thead><tr><th scope="col">Area</th><th scope="col">Counties</th><th scope="col">ED level</th><th scope="col" class="n">% of ED visits</th><th scope="col">Trend</th><th scope="col" id="hsa-th-strip">Recent weeks</th></tr></thead><tbody id="hsa-rows"></tbody></table></div>
     </details>
+    <div class="tooltip hsa-tip" id="hsa-tip" role="tooltip" hidden></div>
     <p class="note"><strong>Read with care.</strong> <em>Level</em> is CDC's rating of the share of emergency department visits for this virus in the area (Very Low to Very High), as CDC assigns it. It counts people ill enough to go to an emergency department, not all infections, and habits differ from place to place.
       <em>Trend</em> is CDC's estimate of whether infections are growing or declining. CDC's local trend estimates lean on the statewide picture, so areas in one state often move together; a difference between areas is a hint, not a finding.
       Many areas have no level or no trend estimate in a given week; that says nothing about whether the virus is there. Hospital beds are not shown by area: since May 2024 CDC publishes hospital data for whole states only.
       Sources: <a href="https://data.cdc.gov/Public-Health-Surveillance/NSSP-Emergency-Department-Visit-Trajectories-by-St/rdmq-nq56" target="_blank" rel="noopener">CDC NSSP emergency department visits</a> and <a href="https://data.cdc.gov/Public-Health-Surveillance/Epidemic-Trends-and-Rt-COVID-19-Influenza-and-RSV-a/ahfs-x44r" target="_blank" rel="noopener">CDC Epidemic Trends and Rt</a>, by health service area. County outlines: US Census Bureau. Not official guidance.</p>
   </div>
 </dialog>
-<div class="tooltip" id="hsa-tip" role="tooltip" hidden></div>
 <script src="hsa-popup.js"></script>
 
 <script>
@@ -688,7 +701,7 @@ $("p-stats").addEventListener("click", (e) => {
   const rt = (s && s.cdc_rt) || {};
   const trend = [["flu", "flu"], ["covid", "COVID-19"], ["rsv", "RSV"]].filter(([k]) => rt[k] && rt[k].trend)
     .map(([k, n]) => `${n} ${rt[k].trend.toLowerCase()}`).join(", ");
-  openAreaTrends(geo, { name: NAMES[geo] || geo, context: s
+  openAreaTrends(geo, { name: NAMES[geo] || geo, rt, context: s
     ? `<strong>Statewide beds:</strong> ${pct(s.occupancy_now, 1)} of staffed beds occupied, week ending ${fmtDate(s.observed_week)}${trend ? ` · statewide CDC trend: ${trend}` : ""}. Bed figures exist for the whole state only.`
     : "" });
 });
