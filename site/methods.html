@@ -162,7 +162,7 @@
 <h2>Experimental: latest data</h2>
 <p>CDC's preliminary release arrives mid-week, before many hospitals have reported. The experimental view uses it and scales up the newest week's bed count for hospitals that have not reported yet. It is clearly labelled, may be inaccurate, and keeps a running track record of how its estimates compared with the final figures.</p>
 
-<h2>How well it works</h2>
+<h2 id="how-well">How well it works</h2>
 <p>The model has been backtested in "pseudo-real time": for 90 CDC forecast rounds from 2023 to 2026, it was rerun using only data that would have been available then (with a two-week reporting lag), and compared with what happened.</p>
 <table>
 <tr><th>Measure</th><th class="n">Result</th></tr>
@@ -235,7 +235,7 @@
 <p>The strain mix is <strong>not used in the outlook</strong>. Across 231 state-seasons since 2022, a state's A(H3N2) share did not predict how long flu patients stayed or how full beds got within a season (<a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/findings/2026-12-17-flu-strains.md">findings</a>). Any effect of a harsher strain already shows in CDC's admission forecasts and in today's bed counts, which the outlook starts from.</p>
 
 <h2 id="areas">Local infection activity (context only)</h2>
-<p>Each state's panel opens a map of its <strong>health service areas</strong>: groups of counties whose residents mostly use the same hospitals (949 in all, none crossing a state line). For flu, COVID-19 or RSV it shows two things from CDC, for the last 12 weeks:</p>
+<p>Each state's panel opens a map of its <strong>health service areas</strong>: groups of counties whose residents mostly use the same hospitals (949 in all, none crossing a state line). Clicking a state on the main map a second time opens it too, and it can be linked to directly: <code>hospitalheadroom.org/#NY/areas/covid</code> opens New York's areas for COVID-19 (<code>#NY</code> alone opens New York's panel). For flu, COVID-19 or RSV it shows two things from CDC, for the last 12 weeks:</p>
 <ul>
 <li><strong>How much (colour).</strong> CDC's emergency department activity level for the area, Very Low to Very High, with the share of all emergency department visits that were for the virus, from CDC's National Syndromic Surveillance Program (NSSP). We show CDC's levels as CDC assigns them; we have not rebuilt CDC's cut-offs.</li>
 <li><strong>Which way (arrows).</strong> CDC's infection trend estimate (Rt), declining to growing, from the same emergency department data. A week's arrow is the estimate CDC dated within that week. The map can also be coloured by trend.</li>
