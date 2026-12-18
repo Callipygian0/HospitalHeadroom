@@ -1,68 +1,68 @@
 {
-  "snapshot_id": "20261218T0407Z",
-  "published_at": "2026-12-18T04:10:22+00:00",
+  "snapshot_id": "20261218T1746Z",
+  "published_at": "2026-12-18T17:51:48+00:00",
   "sources": {
     "nhsn": {
-      "sha256": "101cf41133cd501c1bfcafb723c1ce72e1eec3e8864b4757b3cb0f908afb05cc",
-      "bytes": 40145762,
-      "source_updated_at": "2026-12-11T13:37:54+00:00",
-      "fetched_at": "2026-12-18T04:07:45+00:00",
+      "sha256": "db1d6d1eba10cedc9e38621f9e85cbb176f2b8d06a1de1eef9ecf259267dfa5b",
+      "bytes": 40294462,
+      "source_updated_at": "2026-12-18T14:32:42+00:00",
+      "fetched_at": "2026-12-18T17:46:16+00:00",
       "error": null
     },
     "nhsn_prelim": {
       "sha256": "47aabcb474d702d6dcf414d97209c39aa36da437e9ed3358f3e6aba37de4bb71",
       "bytes": 41828119,
       "source_updated_at": "2026-12-16T16:57:17+00:00",
-      "fetched_at": "2026-12-18T04:08:12+00:00",
+      "fetched_at": "2026-12-18T17:46:26+00:00",
       "error": null
     },
     "cdc_levels": {
-      "sha256": "5213100da2ed1dba6d2c38d5869980e68d05c49248d622c396bc768cd9006a77",
-      "bytes": 247056,
-      "source_updated_at": "2026-12-11T13:49:22+00:00",
-      "fetched_at": "2026-12-18T04:08:21+00:00",
+      "sha256": "f3c01eb70be2b8b3a2556b77ea438a2c569e75148e741cdfec88a73b3d4b8eb9",
+      "bytes": 254294,
+      "source_updated_at": "2026-12-18T14:39:46+00:00",
+      "fetched_at": "2026-12-18T17:48:24+00:00",
       "error": null
     },
     "cdc_rt": {
-      "sha256": "52e41a8bb5c186c67f3435ebdc79d9476ccdf6891525bb2f41ca254c5dfebac3",
-      "bytes": 185863,
-      "source_updated_at": "2026-12-11T15:00:17+00:00",
-      "fetched_at": "2026-12-18T04:08:22+00:00",
+      "sha256": "52d4a4c16f7af0b5f2bbae68ae4c1107e8f5a50dc29500fc0a819ed0b3917f04",
+      "bytes": 203044,
+      "source_updated_at": "2026-12-18T15:06:39+00:00",
+      "fetched_at": "2026-12-18T17:48:24+00:00",
       "error": null
     },
     "cdc_rt_hsa": {
-      "sha256": "d7a96fafda7060cc0496de6c393a6872b851f25a47ad70bd695a9cd53ce68d1e",
-      "bytes": 1401808,
-      "source_updated_at": "2026-12-11T15:00:17+00:00",
-      "fetched_at": "2026-12-18T04:08:22+00:00",
+      "sha256": "8fd3f5a31d77892ee6ca8e8f4ff87b4547d3a2fe8a3ad1493a5adeac9435b440",
+      "bytes": 1527306,
+      "source_updated_at": "2026-12-18T15:06:39+00:00",
+      "fetched_at": "2026-12-18T17:48:25+00:00",
       "error": null
     },
     "nssp_ed": {
       "sha256": "fd6f54140e69031d999edd6e54920682d979df8dce769734904993f24b2d8d48",
       "bytes": 1612673,
       "source_updated_at": "2026-12-16T17:16:16+00:00",
-      "fetched_at": "2026-12-18T04:08:25+00:00",
+      "fetched_at": "2026-12-18T17:48:54+00:00",
       "error": null
     },
     "nssp_ed_state": {
       "sha256": "e966ac7aa105b074c9fed96283c959eb99f8e51a1858e600c771d3d8ade04fd9",
       "bytes": 88017,
       "source_updated_at": "2026-12-16T17:16:16+00:00",
-      "fetched_at": "2026-12-18T04:08:25+00:00",
+      "fetched_at": "2026-12-18T17:48:55+00:00",
       "error": null
     },
     "fluview_strains": {
-      "sha256": "b2bd533cb048412cdebd9f0233d8dea55dfddf19b2f06ffd5c1b0efbbcd90a46",
-      "bytes": 168417,
+      "sha256": "d1a0720dbababb36bb7cf8e95257c67deba2ded6f59497695471149a135d92db",
+      "bytes": 186837,
       "source_updated_at": null,
-      "fetched_at": "2026-12-18T04:08:26+00:00",
+      "fetched_at": "2026-12-18T17:48:58+00:00",
       "error": null
     },
     "census_population": {
       "sha256": "b8b50bd345d8a5f33d5c8a28c95aeaa0a50971356f000d9b48276a65fd9022a7",
       "bytes": 41378,
       "source_updated_at": null,
-      "fetched_at": "2026-12-18T04:08:27+00:00",
+      "fetched_at": "2026-12-18T17:49:00+00:00",
       "error": null
     }
   },
@@ -77,7 +77,7 @@
       {
         "name": "recency",
         "status": "pass",
-        "detail": "latest week 2026-12-05, 13 days old"
+        "detail": "latest week 2026-12-12, 6 days old"
       },
       {
         "name": "state_coverage",
@@ -92,7 +92,7 @@
       {
         "name": "revision_volume",
         "status": "pass",
-        "detail": "0 rows changed (0.0% of known)"
+        "detail": "8017 rows changed (2.6% of known)"
       },
       {
         "name": "matches_cdc_published",
@@ -102,7 +102,7 @@
       {
         "name": "national_jump",
         "status": "pass",
-        "detail": "+5.2% week on week"
+        "detail": "-3.2% week on week"
       },
       {
         "name": "cdc_level_thresholds",
