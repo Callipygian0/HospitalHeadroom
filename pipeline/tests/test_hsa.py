@@ -182,3 +182,22 @@ def test_map_gate_counts_ed_areas(tmp_path, monkeypatch):
     monkeypatch.setattr(hsa_geo, "INDEX", idx)
     g = validate._hsa_map_gate(con)
     assert g.status == "warn" and "007" in g.detail
+
+
+NSSP_STATE = """hsa_nci_id,week_end,percent_visits_covid,percent_visits_influenza,percent_visits_rsv,ed_covid_level,ed_flu_level,ed_rsv_level,fips
+All,2026-12-12T00:00:00.000,0.9,2.5,0.2,Low,Moderate,Low,42000
+All,2026-12-12T00:00:00.000,0.4,2.8,0.1,Low,Low,Data Unavailable,2000
+"""
+
+
+def test_statewide_ed_rows_fall_back_by_state(tmp_path):
+    con, _ = _ed(tmp_path)
+    p = tmp_path / "nssp_ed_state.csv"
+    p.write_text(NSSP_STATE)
+    assert stage.load_nssp_ed(con, p, date(2026, 12, 16), "t1", source="nssp_ed_state") == 11
+    store.append(con)
+    e = publish.hsa_ed(con)
+    assert e["states"]["PA"]["flu"] == {"level": [None, 2], "pct": [None, 2.5]}  # fips 42000 -> PA
+    assert "level" not in e["states"]["AK"]["rsv"]  # Data Unavailable: no level, share kept
+    assert e["states"]["AK"]["rsv"]["pct"] == [None, 0.1]
+    assert "PA" not in e["areas"]

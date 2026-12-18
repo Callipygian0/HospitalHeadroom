@@ -204,12 +204,13 @@ def hsa_trends(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dic
 
 
 def hsa_ed(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict | None:
-    """CDC NSSP ED activity by health service area for the newest HSA_WEEKS weeks,
-    as known at `as_of`: {weeks, areas: {code: {virus: {level: [0-4 or null],
-    pct: [% of ED visits or null]}}}}."""
+    """CDC NSSP ED activity for the newest HSA_WEEKS weeks, as known at `as_of`:
+    {weeks, areas: {code: {virus: {level: [0-4 or null], pct: [% or null]}}},
+    states: {ST: same}}. States are the fallback for states with no area data."""
     rows = con.execute(f"""
-        WITH k AS ({store.as_of_sql(as_of, source='nssp_ed')}),
-        w AS (SELECT DISTINCT target_week FROM k ORDER BY target_week DESC LIMIT {HSA_WEEKS})
+        WITH k AS (SELECT * FROM ({store.as_of_sql(as_of, source='nssp_ed')})
+                   UNION ALL SELECT * FROM ({store.as_of_sql(as_of, source='nssp_ed_state')})),
+        w AS (SELECT DISTINCT target_week FROM k WHERE source = 'nssp_ed' ORDER BY target_week DESC LIMIT {HSA_WEEKS})
         SELECT geo, metric, target_week, value FROM k WHERE target_week IN (SELECT target_week FROM w)
     """).fetchall()
     if not rows:
@@ -217,12 +218,14 @@ def hsa_ed(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict | 
     weeks = sorted({r[2] for r in rows})
     idx = {w: i for i, w in enumerate(weeks)}
     areas: dict[str, dict] = {}
+    states: dict[str, dict] = {}
     for geo, metric, week, value in rows:
         kind, virus = metric.removeprefix("ed_").split("_", 1)
-        series = areas.setdefault(geo.removeprefix("hsa:"), {}).setdefault(virus, {}).setdefault(
-            kind, [None] * len(weeks))
+        into, key = (areas, geo.removeprefix("hsa:")) if geo.startswith("hsa:") else (states, geo)
+        series = into.setdefault(key, {}).setdefault(virus, {}).setdefault(kind, [None] * len(weeks))
         series[idx[week]] = int(value) if kind == "level" else _r(value, 2)
-    return {"weeks": [w.isoformat() for w in weeks], "areas": dict(sorted(areas.items()))}
+    return {"weeks": [w.isoformat() for w in weeks], "areas": dict(sorted(areas.items())),
+            "states": dict(sorted(states.items()))}
 
 
 STRAIN_MAX_AGE_DAYS = 35  # FluView runs ~2 weeks behind; older than this, treat as stale

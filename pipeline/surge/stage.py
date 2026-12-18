@@ -19,7 +19,7 @@ from .metrics import (
 
 log = logging.getLogger(__name__)
 
-STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "cdc_rt_hsa", "nssp_ed", "fluview_strains", "cdc_levels")  # census is snapshotted, staged later
+STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "cdc_rt_hsa", "nssp_ed", "nssp_ed_state", "fluview_strains", "cdc_levels")  # census is snapshotted, staged later
 
 
 class SchemaError(RuntimeError):
@@ -192,11 +192,12 @@ NSSP_VIRUS = {"covid": ("percent_visits_covid", "ed_covid_level"),
 
 
 def load_nssp_ed(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: date, snapshot_id: str,
-                 table: str = "incoming") -> int:
-    """CDC NSSP ED visits by health service area -> ed_level_<v> (0 = Very Low ..
-    4 = Very High) and ed_pct_<v> (% of ED visits), geo 'hsa:<code>', keyed by
-    week_end. 'Limited Data' / 'Data Unavailable' levels give no row. An area
-    with two different values for one week is dropped, not guessed."""
+                 table: str = "incoming", source: str = "nssp_ed") -> int:
+    """CDC NSSP ED visits -> ed_level_<v> (0 = Very Low .. 4 = Very High) and
+    ed_pct_<v> (% of ED visits), keyed by week_end. Area rows get geo
+    'hsa:<code>'; statewide rows (hsa_nci_id 'All', fips = state FIPS x 1000)
+    get the state's abbreviation. 'Limited Data' / 'Data Unavailable' levels
+    give no row. A place with two different values for one week is dropped."""
     con.execute(
         "CREATE OR REPLACE TEMP TABLE _raw AS SELECT * FROM read_csv(?, all_varchar = true, header = true)",
         [str(csv_path)],
@@ -212,9 +213,13 @@ def load_nssp_ed(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: dat
         parts.append(f"SELECT geo, target_week, 'ed_level_{v}' AS metric, "
                      f"CAST(CASE lower(trim({lvl})) {codes} END AS DOUBLE) AS value FROM _e")
         parts.append(f"SELECT geo, target_week, 'ed_pct_{v}', TRY_CAST({pct} AS DOUBLE) FROM _e")
-    con.execute("""
+    fips = " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in config.FIPS_TO_ABBR.items())
+    state_geo = (f"CASE lpad(CAST(TRY_CAST(fips AS INTEGER) // 1000 AS VARCHAR), 2, '0') {fips} END"
+                 if "fips" in cols else "NULL")
+    con.execute(f"""
         CREATE OR REPLACE TEMP TABLE _e AS
-        SELECT *, 'hsa:' || lpad(trim(hsa_nci_id), 3, '0') AS geo,
+        SELECT *, CASE WHEN lower(trim(hsa_nci_id)) = 'all' THEN {state_geo}
+                       ELSE 'hsa:' || lpad(trim(hsa_nci_id), 3, '0') END AS geo,
                CAST(TRY_CAST(week_end AS TIMESTAMP) AS DATE) AS target_week
         FROM _raw WHERE nullif(trim(hsa_nci_id), '') IS NOT NULL
     """)
@@ -227,10 +232,10 @@ def load_nssp_ed(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: dat
         log.warning("%s: %d area-weeks with conflicting values dropped", csv_path.name, conflicts)
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table} AS
-        SELECT 'nssp_ed' AS source, metric, geo, target_week,
+        SELECT '{source}' AS source, metric, geo, target_week,
                DATE '{issue_date.isoformat()}' AS issue_date, any_value(value) AS value, '{snapshot_id}' AS snapshot_id
         FROM _el
-        WHERE target_week IS NOT NULL AND value IS NOT NULL
+        WHERE geo IS NOT NULL AND target_week IS NOT NULL AND value IS NOT NULL
         GROUP BY metric, geo, target_week
         HAVING count(DISTINCT value) = 1
     """)
@@ -334,8 +339,8 @@ def apply_snapshot(con: duckdb.DuckDBPyConnection, folder: Path) -> dict[str, in
             load_fluview(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_levels":
             load_cdc_levels(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
-        elif name == "nssp_ed":
-            load_nssp_ed(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
+        elif name in ("nssp_ed", "nssp_ed_state"):
+            load_nssp_ed(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"], source=name)
         elif name == "cdc_rt_hsa":
             load_rt_hsa(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_rt":

@@ -147,6 +147,20 @@ SOURCES: tuple[Source, ...] = (
         freshness_url=f"{SOCRATA}/api/views/rdmq-nq56.json",
         required=False,
     ),
+    # The same data for whole states. Some states (e.g. CA, PA, OH) release no
+    # area-level ED data at all; their popup falls back to this statewide level.
+    Source(
+        name="nssp_ed_state",
+        filename="nssp_ed_state.csv",
+        url=f"{SOCRATA}/resource/rdmq-nq56.csv?" + urlencode({
+            "$select": NSSP_COLUMNS + ",fips",
+            "$where": f"trend_source='State' AND week_end>='{NSSP_SINCE}'",
+            "$order": "week_end,fips",
+            "$limit": 1000000,
+        }),
+        freshness_url=f"{SOCRATA}/api/views/rdmq-nq56.json",
+        required=False,
+    ),
     # CDC FluView: flu strain mix from state public health labs, season to
     # date. Context for the site only; not used by the model (decision log).
     FluViewSource(
