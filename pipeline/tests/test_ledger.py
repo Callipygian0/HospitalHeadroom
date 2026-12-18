@@ -95,3 +95,24 @@ def test_naive_backfilled_for_a_default_recorded_before_it_existed(tmp_path):
     added = ledger.record(con, _write(tmp_path, _doc()), "snap2", "abc", store_con=_store_with_history())
     assert added == {"default": 0, "naive": 2}
     assert con.execute("SELECT DISTINCT snapshot_id FROM ledger WHERE kind = 'naive'").fetchall() == [("snap1",)]
+
+
+def test_previous_outlook_is_last_one_from_different_inputs(tmp_path):
+    con = ledger.connect(path=tmp_path / "none.parquet")
+    old = _doc(p50_wa=0.84)
+    ledger.record(con, _write(tmp_path, old), "snap1", "abc", datetime(2026, 12, 17, 19, tzinfo=UTC))
+    assert ledger.previous_outlook(con, old) is None  # nothing older yet
+    # a re-run on the same inputs (model tweak) is not "what changed"
+    ledger.record(con, _write(tmp_path, _doc(p50_wa=0.85)), "snap2", "abc", datetime(2026, 12, 17, 21, tzinfo=UTC))
+    new = _doc(p50_wa=0.86)
+    new["states"]["WA"]["observed_week"] = "2026-12-12"
+    new["states"]["WA"]["exceed"] = [[0.7, 0.4], [0.2, 0.1]]
+    ledger.record(con, _write(tmp_path, new), "snap3", "abc", datetime(2026, 12, 18, 19, tzinfo=UTC))
+    prev = ledger.previous_outlook(con, new)
+    assert prev["recorded_at"].startswith("2026-12-17T21")  # the latest of the older-input outlooks
+    assert prev["observed_week"] == "2026-12-05"
+    assert prev["thresholds"] == [0.85, 0.9]
+    assert prev["states"]["WA"]["weeks"] == ["2026-12-19", "2026-12-26"]
+    assert prev["states"]["WA"]["exceed"] == [[0.6, 0.3], [0.09, 0.03]]  # same shape as the outlook file
+    assert "XX" not in prev["states"]
+    assert ledger.write_previous(con, tmp_path) and (tmp_path / "outlook_previous.json").exists()
