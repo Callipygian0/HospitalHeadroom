@@ -130,7 +130,9 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
             exp = outlook_doc(con, as_of, experimental=True)
             (tmp / "outlook_experimental.json").write_text(json.dumps(exp, separators=(",", ":")))
     hsa = hsa_trends(con, as_of)
-    if hsa:
+    ed = hsa_ed(con, as_of)
+    if hsa or ed:
+        hsa = {**(hsa or {"weeks": [], "areas": {}}), **({"ed": ed} if ed else {})}
         (tmp / "hsa_trends.json").write_text(json.dumps(hsa, separators=(",", ":")))
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
@@ -198,6 +200,28 @@ def hsa_trends(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dic
         series = areas.setdefault(geo.removeprefix("hsa:"), {}).setdefault(
             metric.removeprefix("rt_category_"), [None] * len(weeks))
         series[idx[week]] = RT_LABELS.get(int(value))
+    return {"weeks": [w.isoformat() for w in weeks], "areas": dict(sorted(areas.items()))}
+
+
+def hsa_ed(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict | None:
+    """CDC NSSP ED activity by health service area for the newest HSA_WEEKS weeks,
+    as known at `as_of`: {weeks, areas: {code: {virus: {level: [0-4 or null],
+    pct: [% of ED visits or null]}}}}."""
+    rows = con.execute(f"""
+        WITH k AS ({store.as_of_sql(as_of, source='nssp_ed')}),
+        w AS (SELECT DISTINCT target_week FROM k ORDER BY target_week DESC LIMIT {HSA_WEEKS})
+        SELECT geo, metric, target_week, value FROM k WHERE target_week IN (SELECT target_week FROM w)
+    """).fetchall()
+    if not rows:
+        return None
+    weeks = sorted({r[2] for r in rows})
+    idx = {w: i for i, w in enumerate(weeks)}
+    areas: dict[str, dict] = {}
+    for geo, metric, week, value in rows:
+        kind, virus = metric.removeprefix("ed_").split("_", 1)
+        series = areas.setdefault(geo.removeprefix("hsa:"), {}).setdefault(virus, {}).setdefault(
+            kind, [None] * len(weeks))
+        series[idx[week]] = int(value) if kind == "level" else _r(value, 2)
     return {"weeks": [w.isoformat() for w in weeks], "areas": dict(sorted(areas.items()))}
 
 

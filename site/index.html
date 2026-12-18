@@ -29,6 +29,8 @@
     --s-h1: #2f5fb3; --s-h3: #a8313a; --s-b: #b8860b; --s-mix: #cbc2b4;
     /* area trends (CDC Rt categories): diverging, validated adjacent pairs (dataviz validator) */
     --t-dec: #2f5fb3; --t-ldec: #87a2d5; --t-flat: #ddd6ca; --t-lgrow: #d98d92; --t-grow: #a8313a; --t-hatch: #b9b0a2;
+    /* ED activity levels (CDC NSSP), sequential plum: adjacent steps validated (dataviz validator) */
+    --lv0: #ecdcee; --lv1: #cfa3d4; --lv2: #a967b1; --lv3: #77358a; --lv4: #3d0f4a;
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
@@ -40,6 +42,7 @@
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
       --s-h1: #6f97e0; --s-h3: #e06368; --s-b: #c4920f; --s-mix: #4d463e;
       --t-dec: #7ea3e6; --t-ldec: #4f6ea6; --t-flat: #3a352f; --t-lgrow: #a8585d; --t-grow: #ec7a7e; --t-hatch: #4d463e;
+      --lv0: #2c2134; --lv1: #633476; --lv2: #9f62b1; --lv3: #cc9ad9; --lv4: #f4d8f9;
     }
   }
   :root[data-theme="dark"] {
@@ -51,6 +54,7 @@
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
       --s-h1: #6f97e0; --s-h3: #e06368; --s-b: #c4920f; --s-mix: #4d463e;
       --t-dec: #7ea3e6; --t-ldec: #4f6ea6; --t-flat: #3a352f; --t-lgrow: #a8585d; --t-grow: #ec7a7e; --t-hatch: #4d463e;
+      --lv0: #2c2134; --lv1: #633476; --lv2: #9f62b1; --lv3: #cc9ad9; --lv4: #f4d8f9;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--surface-0); color: var(--text-primary);
@@ -165,6 +169,12 @@
   #hsa-dialog th, #hsa-dialog td { text-align: left; vertical-align: middle; }
   #hsa-dialog td:first-child { min-width: 9rem; }
   #hsa-dialog td.nowrap { white-space: nowrap; }
+  #hsa-dialog .hsa-table-wrap { overflow-x: auto; }
+  @media (max-width: 600px) { #hsa-dialog th:nth-child(2), #hsa-dialog td:nth-child(2) { display: none; } }
+  #hsa-dialog th.n, #hsa-dialog td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  #hsa-dialog .legend-title { color: var(--text-primary); }
+  #hsa-dialog .legend-arrows { margin-left: .4rem; }
+  #hsa-dialog .seg button:disabled { opacity: .4; cursor: default; }
   #hsa-dialog tr.hl td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
   #hsa-dialog .strip { display: inline-flex; gap: 2px; }
   #hsa-dialog .strip i { width: 10px; height: 14px; border-radius: 2px; display: inline-block; }
@@ -249,8 +259,8 @@
   <div class="dlg">
     <div class="top">
       <div>
-        <h2 id="hsa-title">Local infection trends</h2>
-        <p class="sub">By health service area: groups of counties whose residents mostly use the same hospitals. CDC's trend estimates from emergency department visits, not hospital beds.</p>
+        <h2 id="hsa-title">Local infection activity</h2>
+        <p class="sub">By health service area: groups of counties whose residents mostly use the same hospitals. How busy emergency departments are with each virus, and which way it is heading, from CDC. Not hospital beds.</p>
       </div>
       <button type="button" id="hsa-close" aria-label="Close">×</button>
     </div>
@@ -259,21 +269,23 @@
       <span class="seg" role="group" aria-label="Virus">
         <button type="button" data-hsa-virus="flu" aria-pressed="true">Flu</button><button type="button" data-hsa-virus="covid" aria-pressed="false">COVID-19</button><button type="button" data-hsa-virus="rsv" aria-pressed="false">RSV</button>
       </span>
+      <span class="seg" role="group" aria-label="Colour by">
+        <button type="button" data-hsa-mode="level" aria-pressed="true">Level</button><button type="button" data-hsa-mode="trend" aria-pressed="false">Trend</button>
+      </span>
       <span class="week"><button type="button" id="hsa-prev" aria-label="Earlier week">◀</button><strong id="hsa-week" aria-live="polite"></strong><button type="button" id="hsa-next" aria-label="Later week">▶</button></span>
     </div>
     <div class="warn" id="hsa-stale" role="status" hidden></div>
     <svg id="hsa-map" role="img" aria-describedby="hsa-map-desc"></svg>
-    <div class="hsa-legend">
-      <span><span class="sw" style="background:var(--t-dec)"></span>↓ Declining</span><span><span class="sw" style="background:var(--t-ldec)"></span>↘ Likely declining</span><span><span class="sw" style="background:var(--t-flat)"></span>→ Not changing</span><span><span class="sw" style="background:var(--t-lgrow)"></span>↗ Likely growing</span><span><span class="sw" style="background:var(--t-grow)"></span>↑ Growing</span><span><span class="sw" style="background:repeating-linear-gradient(45deg, var(--nodata) 0 3px, var(--t-hatch) 3px 4.5px)"></span>No estimate</span>
-    </div>
-    <p class="sub" id="hsa-coverage"></p>
+    <div class="hsa-legend" id="hsa-legend"></div>
+    <p class="sub"><span id="hsa-coverage"></span> <span id="hsa-rt-note"></span></p>
     <details>
-      <summary>Table of all <span id="hsa-count"></span>, growing first</summary>
-      <table><thead><tr><th scope="col">Area</th><th scope="col">Counties</th><th scope="col">Trend</th><th scope="col">Recent weeks (outlined: week shown)</th></tr></thead><tbody id="hsa-rows"></tbody></table>
+      <summary>Table of all <span id="hsa-count"></span>, <span id="hsa-sortnote">highest level first</span></summary>
+      <div class="hsa-table-wrap"><table><thead><tr><th scope="col">Area</th><th scope="col">Counties</th><th scope="col">ED level</th><th scope="col" class="n">% of ED visits</th><th scope="col">Trend</th><th scope="col" id="hsa-th-strip">Recent weeks</th></tr></thead><tbody id="hsa-rows"></tbody></table></div>
     </details>
-    <p class="note"><strong>Read with care.</strong> CDC's local estimates lean on the statewide picture, so areas in one state often move together; a difference between areas is a hint, not a finding. Categories can swing from week to week.
-      Many areas have no estimate in a given week (CDC marks them "not estimated" or "data unavailable"); that says nothing about whether the virus is there. Hospital beds are not shown by area: since May 2024 CDC publishes hospital data for whole states only.
-      Source: <a href="https://data.cdc.gov/Public-Health-Surveillance/Epidemic-Trends-and-Rt-COVID-19-Influenza-and-RSV-a/ahfs-x44r" target="_blank" rel="noopener">CDC Epidemic Trends and Rt</a>, by health service area. County outlines: US Census Bureau. Not official guidance.</p>
+    <p class="note"><strong>Read with care.</strong> <em>Level</em> is CDC's rating of the share of emergency department visits for this virus in the area (Very Low to Very High), as CDC assigns it. It counts people ill enough to go to an emergency department, not all infections, and habits differ from place to place.
+      <em>Trend</em> is CDC's estimate of whether infections are growing or declining. CDC's local trend estimates lean on the statewide picture, so areas in one state often move together; a difference between areas is a hint, not a finding.
+      Many areas have no level or no trend estimate in a given week; that says nothing about whether the virus is there. Hospital beds are not shown by area: since May 2024 CDC publishes hospital data for whole states only.
+      Sources: <a href="https://data.cdc.gov/Public-Health-Surveillance/NSSP-Emergency-Department-Visit-Trajectories-by-St/rdmq-nq56" target="_blank" rel="noopener">CDC NSSP emergency department visits</a> and <a href="https://data.cdc.gov/Public-Health-Surveillance/Epidemic-Trends-and-Rt-COVID-19-Influenza-and-RSV-a/ahfs-x44r" target="_blank" rel="noopener">CDC Epidemic Trends and Rt</a>, by health service area. County outlines: US Census Bureau. Not official guidance.</p>
   </div>
 </dialog>
 <div class="tooltip" id="hsa-tip" role="tooltip" hidden></div>
@@ -568,7 +580,7 @@ function renderPanel() {
     <dt>Occupied now (CDC${d.experimental ? " preliminary" : ""})</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
     ${rtRow(s.cdc_rt, d.cdc_rt_date)}
-    ${geo !== "US" ? `<dt>Local infection trends</dt><dd><button type="button" class="area-btn" data-area-trends>By health service area: map</button></dd>` : ""}
+    ${geo !== "US" ? `<dt>Local infection activity</dt><dd><button type="button" class="area-btn" data-area-trends>By health service area: map</button></dd>` : ""}
     ${fillRow(s)}
     ${strainRow(geo)}
     <dt>Average flu stay, last 8 weeks</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>

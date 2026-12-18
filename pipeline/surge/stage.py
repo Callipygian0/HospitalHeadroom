@@ -19,7 +19,7 @@ from .metrics import (
 
 log = logging.getLogger(__name__)
 
-STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "cdc_rt_hsa", "fluview_strains", "cdc_levels")  # census is snapshotted, staged later
+STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "cdc_rt_hsa", "nssp_ed", "fluview_strains", "cdc_levels")  # census is snapshotted, staged later
 
 
 class SchemaError(RuntimeError):
@@ -185,6 +185,58 @@ def load_rt_hsa(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: date
     return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
 
+# our virus name -> (NSSP percent column, NSSP level column); CDC spells flu two ways
+NSSP_VIRUS = {"covid": ("percent_visits_covid", "ed_covid_level"),
+              "flu": ("percent_visits_influenza", "ed_flu_level"),
+              "rsv": ("percent_visits_rsv", "ed_rsv_level")}
+
+
+def load_nssp_ed(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: date, snapshot_id: str,
+                 table: str = "incoming") -> int:
+    """CDC NSSP ED visits by health service area -> ed_level_<v> (0 = Very Low ..
+    4 = Very High) and ed_pct_<v> (% of ED visits), geo 'hsa:<code>', keyed by
+    week_end. 'Limited Data' / 'Data Unavailable' levels give no row. An area
+    with two different values for one week is dropped, not guessed."""
+    con.execute(
+        "CREATE OR REPLACE TEMP TABLE _raw AS SELECT * FROM read_csv(?, all_varchar = true, header = true)",
+        [str(csv_path)],
+    )
+    cols = {r[0] for r in con.execute("DESCRIBE _raw").fetchall()}
+    need = ["hsa_nci_id", "week_end"] + [c for pair in NSSP_VIRUS.values() for c in pair]
+    missing = [c for c in need if c not in cols]
+    if missing:
+        raise SchemaError(f"{csv_path.name}: missing expected columns {missing}")
+    codes = " ".join(f"WHEN '{n.lower()}' THEN {i}" for i, n in enumerate(levels.NAMES))
+    parts = []
+    for v, (pct, lvl) in NSSP_VIRUS.items():
+        parts.append(f"SELECT geo, target_week, 'ed_level_{v}' AS metric, "
+                     f"CAST(CASE lower(trim({lvl})) {codes} END AS DOUBLE) AS value FROM _e")
+        parts.append(f"SELECT geo, target_week, 'ed_pct_{v}', TRY_CAST({pct} AS DOUBLE) FROM _e")
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE _e AS
+        SELECT *, 'hsa:' || lpad(trim(hsa_nci_id), 3, '0') AS geo,
+               CAST(TRY_CAST(week_end AS TIMESTAMP) AS DATE) AS target_week
+        FROM _raw WHERE nullif(trim(hsa_nci_id), '') IS NOT NULL
+    """)
+    con.execute(f"CREATE OR REPLACE TEMP TABLE _el AS {' UNION ALL '.join(parts)}")
+    conflicts = con.execute("""
+        SELECT count(*) FROM (SELECT 1 FROM _el WHERE value IS NOT NULL
+                              GROUP BY metric, geo, target_week HAVING count(DISTINCT value) > 1)
+    """).fetchone()[0]
+    if conflicts:
+        log.warning("%s: %d area-weeks with conflicting values dropped", csv_path.name, conflicts)
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE {table} AS
+        SELECT 'nssp_ed' AS source, metric, geo, target_week,
+               DATE '{issue_date.isoformat()}' AS issue_date, any_value(value) AS value, '{snapshot_id}' AS snapshot_id
+        FROM _el
+        WHERE target_week IS NOT NULL AND value IS NOT NULL
+        GROUP BY metric, geo, target_week
+        HAVING count(DISTINCT value) = 1
+    """)
+    return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
 # FluView virus ids (public health labs) -> our metrics. Unsubtyped A and
 # "subtyping not performed" are pooled; B lineages are pooled.
 STRAIN_OF_VIRUS = {
@@ -282,6 +334,8 @@ def apply_snapshot(con: duckdb.DuckDBPyConnection, folder: Path) -> dict[str, in
             load_fluview(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_levels":
             load_cdc_levels(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
+        elif name == "nssp_ed":
+            load_nssp_ed(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_rt_hsa":
             load_rt_hsa(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_rt":
