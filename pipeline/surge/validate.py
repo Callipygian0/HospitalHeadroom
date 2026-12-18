@@ -113,12 +113,12 @@ def _level_thresholds_gate(con: duckdb.DuckDBPyConnection) -> Gate:
 
 
 def _hsa_map_gate(con: duckdb.DuckDBPyConnection) -> Gate:
-    """CDC's areas in the newest estimate must all be drawn by the committed map
+    """CDC's areas in the newest area-level data (Rt and ED visits) must all be drawn by the committed map
     files (site/hsa/), or the popup silently shows them as missing. A mismatch
     means CDC changed its county-to-area assignment: re-run `surge hsa-geo`."""
     drawn = hsa_geo.known_codes()
-    codes = {r[0].removeprefix("hsa:") for r in con.execute(f"""
-        WITH k AS ({store.as_of_sql(source='cdc_rt_hsa')})
+    codes = {r[0].removeprefix("hsa:") for src in ("cdc_rt_hsa", "nssp_ed") for r in con.execute(f"""
+        WITH k AS ({store.as_of_sql(source=src)})
         SELECT DISTINCT geo FROM k WHERE target_week = (SELECT max(target_week) FROM k)
     """).fetchall()}
     if not codes:

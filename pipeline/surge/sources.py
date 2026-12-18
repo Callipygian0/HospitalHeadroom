@@ -59,6 +59,10 @@ def _socrata(name: str, dataset_id: str, required: bool) -> Source:
 
 FLUVIEW = "https://gis.cdc.gov/flu2"
 
+NSSP_SINCE = "2026-08-01"  # area-level ED history kept from here (popup shows the last 12 weeks)
+NSSP_COLUMNS = ("hsa_nci_id,week_end,percent_visits_covid,percent_visits_influenza,percent_visits_rsv,"
+                "ed_covid_level,ed_flu_level,ed_rsv_level")
+
 
 @dataclass(frozen=True)
 class FluViewSource(Source):
@@ -123,6 +127,24 @@ SOURCES: tuple[Source, ...] = (
             "$limit": 1000000,
         }),
         freshness_url=f"{SOCRATA}/api/views/ahfs-x44r.json",
+        required=False,
+    ),
+    # CDC NSSP emergency department visits by health service area: the share of
+    # ED visits for COVID-19, flu and RSV, and CDC's level for each (Very Low ..
+    # Very High). Values are per area (repeated on its counties), so the query
+    # collapses them. Fetched from a fixed start date, not "last N weeks", so
+    # old weeks never vanish from the feed (the store would tombstone them).
+    Source(
+        name="nssp_ed",
+        filename="nssp_ed.csv",
+        url=f"{SOCRATA}/resource/rdmq-nq56.csv?" + urlencode({
+            "$select": NSSP_COLUMNS,
+            "$where": f"trend_source='HSA' AND week_end>='{NSSP_SINCE}'",
+            "$group": NSSP_COLUMNS,
+            "$order": "week_end,hsa_nci_id",
+            "$limit": 1000000,
+        }),
+        freshness_url=f"{SOCRATA}/api/views/rdmq-nq56.json",
         required=False,
     ),
     # CDC FluView: flu strain mix from state public health labs, season to

@@ -129,7 +129,8 @@
 <tr><td>CDC FluSight ensemble, rate-trend forecasts</td><td>Trigger Designer only: the chance that a state's flu admission rate rises, as published each week</td></tr>
 <tr><td>CDC NHSN admission rates per 100,000, and CDC's admission levels with their cut-offs</td><td>Trigger Designer only: CDC's Very Low to Very High levels for flu, COVID-19 and RSV, rebuilt for past weeks (see <a href="#triggers">Trigger Designer</a>)</td></tr>
 <tr><td>CDC FluView public health laboratory results</td><td>The "Flu strains" map, as context only</td></tr>
-<tr><td>CDC Current Epidemic Trends (Rt), by health service area; county outlines from the US Census Bureau (via the us-atlas package)</td><td>The "local infection trends" map in each state's panel, as context only</td></tr>
+<tr><td>CDC Current Epidemic Trends (Rt), by health service area; county outlines from the US Census Bureau (via the us-atlas package)</td><td>The trend arrows (and "colour by trend") on the "local infection activity" map, as context only</td></tr>
+<tr><td><a href="https://data.cdc.gov/Public-Health-Surveillance/NSSP-Emergency-Department-Visit-Trajectories-by-St/rdmq-nq56">CDC NSSP emergency department visits</a>, by health service area</td><td>The colour of the "local infection activity" map: CDC's level and the share of ED visits, as context only</td></tr>
 </table>
 <p>The pipeline checks the sources twice a day. Every download is kept as a dated snapshot, stored so that any past day's data can be replayed exactly as it was known then. Reporting was voluntary from May to October 2024; those weeks are flagged and left out of all estimates.</p>
 
@@ -230,9 +231,14 @@
 <p>The "Flu strains" map shows which flu viruses state public health labs are finding this season, from <a href="https://gis.cdc.gov/grasp/fluview/fluportaldashboard.html">CDC FluView</a>: the share of typed specimens that are A(H1N1)pdm09, A(H3N2) or B, season to date. A state is coloured by its most common strain if that strain is at least 60% of typed specimens, "mixed" otherwise, and left blank under 20 typed specimens. New York City and Los Angeles, which FluView reports separately, are counted in their states. A(H5) bird flu detections are shown as counts with a link to CDC.</p>
 <p>The strain mix is <strong>not used in the outlook</strong>. Across 231 state-seasons since 2022, a state's A(H3N2) share did not predict how long flu patients stayed or how full beds got within a season (<a href="https://github.com/Callipygian0/HospitalHeadroom/blob/main/docs/findings/2026-12-17-flu-strains.md">findings</a>). Any effect of a harsher strain already shows in CDC's admission forecasts and in today's bed counts, which the outlook starts from.</p>
 
-<h2 id="areas">Local infection trends (context only)</h2>
-<p>Each state's panel opens a map of its <strong>health service areas</strong>: groups of counties whose residents mostly use the same hospitals (949 in all, none crossing a state line). Each area is coloured by CDC's infection trend estimate for flu, COVID-19 or RSV, from emergency department visits, exactly as CDC labels it (declining to growing), for the last 12 weekly estimates. We collapse CDC's county rows to one per area; CDC gives every county in an area the same label, and we would drop an area that came with two.</p>
-<p>It is <strong>not a bed forecast</strong>, and it is not used in the outlook. Since May 2024 CDC publishes hospital data for whole states only, so beds can't be shown by area from public data, and we don't estimate them. Read it with care: CDC's area estimates lean on the state's figure, so areas in one state often move together, and a difference between areas is a hint, not a finding. About half of all areas have no estimate in a typical week, including some large ones (New York City had none from late September to December 2026); "no estimate" says nothing about whether the virus is there. CDC began publishing area estimates in late September 2026. A weekly check warns us if CDC redraws its areas, so the map files can be rebuilt.</p>
+<h2 id="areas">Local infection activity (context only)</h2>
+<p>Each state's panel opens a map of its <strong>health service areas</strong>: groups of counties whose residents mostly use the same hospitals (949 in all, none crossing a state line). For flu, COVID-19 or RSV it shows two things from CDC, for the last 12 weeks:</p>
+<ul>
+<li><strong>How much (colour).</strong> CDC's emergency department activity level for the area, Very Low to Very High, with the share of all emergency department visits that were for the virus, from CDC's National Syndromic Surveillance Program (NSSP). We show CDC's levels as CDC assigns them; we have not rebuilt CDC's cut-offs.</li>
+<li><strong>Which way (arrows).</strong> CDC's infection trend estimate (Rt), declining to growing, from the same emergency department data. A week's arrow is the estimate CDC dated within that week. The map can also be coloured by trend.</li>
+</ul>
+<p>CDC repeats each area's values on every county in it; we keep one row per area, and would drop an area that came with two different values.</p>
+<p>It is <strong>not a bed forecast</strong>, and it is not used in the outlook. Since May 2024 CDC publishes hospital data for whole states only, so beds can't be shown by area from public data, and we don't estimate them. Read it with care: emergency department visits count people ill enough to go to one, not all infections, and habits differ from place to place. CDC's trend estimates lean on the state's figure, so areas in one state often move together; a difference between areas is a hint, not a finding. In a typical week about a third of areas have no level and about half have no trend estimate, including some large ones (New York City has had neither since these maps began); "no level" says nothing about whether the virus is there. A weekly check warns us if CDC redraws its areas, so the map files can be rebuilt.</p>
 
 <h2 id="triggers">Trigger Designer</h2>
 <p>The <a href="trigger.html">Trigger Designer</a> replays a surge-plan rule week by week over past seasons, for any state. Each week it sees only what a planner could have known then: hospital data from two weeks earlier, and CDC's forecasts as published. It uses later-corrected figures rather than the first ones reported, which can flatter results a little; first-reported figures (from Delphi's archive) will replace them later.</p>
@@ -247,7 +253,7 @@
 <li>States below 80% of hospitals reporting are hatched on the map; treat them with caution.</li>
 <li>CDC's ensemble may miss sudden changes. The infection trend line (CDC Rt) is shown alongside as a check.</li>
 <li>Staffed capacity is taken as it stands; hospitals adding or closing beds is not forecast.</li>
-<li>Bed counts are statewide. A full state can hide a hospital with room, and the reverse. The local trends map shows infections by area, not beds.</li>
+<li>Bed counts are statewide. A full state can hide a hospital with room, and the reverse. The local activity map shows infections by area, not beds.</li>
 </ul>
 
 <h2>Related work</h2>

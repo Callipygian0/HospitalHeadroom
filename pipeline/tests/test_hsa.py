@@ -131,3 +131,54 @@ def test_map_gate_warns_on_areas_not_drawn(tmp_path, monkeypatch):
     assert g.status == "warn" and "020" in g.detail
     idx.write_text(json.dumps({"states": {"CT": ["004", "020"]}}))
     assert validate._hsa_map_gate(con).status == "pass"
+
+
+NSSP = """hsa_nci_id,week_end,percent_visits_covid,percent_visits_influenza,percent_visits_rsv,ed_covid_level,ed_flu_level,ed_rsv_level
+94,2026-12-12T00:00:00.000,,,,Data Unavailable,Data Unavailable,Data Unavailable
+81,2026-12-05T00:00:00.000,1.4,1.85,0.0,Moderate,Low,Very Low
+81,2026-12-12T00:00:00.000,1.42,1.98,0.1,Moderate,High,Limited Data
+7,2026-12-12T00:00:00.000,0.5,3.0,0.2,Low,Very High,Low
+7,2026-12-12T00:00:00.000,0.5,3.1,0.2,Low,Very High,Low
+"""
+
+
+def _ed(tmp_path):
+    p = tmp_path / "nssp_ed.csv"
+    p.write_text(NSSP)
+    con = store.connect(empty=True)
+    n = stage.load_nssp_ed(con, p, date(2026, 12, 16), "t1")
+    store.append(con)
+    return con, n
+
+
+def test_nssp_levels_coded_gaps_dropped_conflicts_dropped(tmp_path):
+    con, _ = _ed(tmp_path)
+    got = {(g, m, w.isoformat()): v for g, m, w, v in
+           con.execute("SELECT geo, metric, target_week, value FROM obs").fetchall()}
+    # CDC spells flu "influenza" in the percent column and "flu" in the level column
+    assert got[("hsa:081", "ed_level_flu", "2026-12-12")] == 3.0  # High
+    assert got[("hsa:081", "ed_pct_flu", "2026-12-12")] == 1.98
+    assert got[("hsa:081", "ed_level_covid", "2026-12-05")] == 2.0
+    assert ("hsa:081", "ed_level_rsv", "2026-12-12") not in got  # Limited Data: no level
+    assert got[("hsa:081", "ed_pct_rsv", "2026-12-12")] == 0.1  # ...but the share is kept
+    assert not any(g == "hsa:094" for g, _, _ in got)  # Data Unavailable throughout
+    # area 007 came with two flu shares for one week: that value is dropped; agreeing values kept
+    assert ("hsa:007", "ed_pct_flu", "2026-12-12") not in got
+    assert got[("hsa:007", "ed_level_flu", "2026-12-12")] == 4.0
+
+
+def test_hsa_ed_published_shape(tmp_path):
+    con, _ = _ed(tmp_path)
+    e = publish.hsa_ed(con)
+    assert e["weeks"] == ["2026-12-05", "2026-12-12"]
+    assert e["areas"]["081"]["flu"] == {"level": [1, 3], "pct": [1.85, 1.98]}
+    assert e["areas"]["081"]["rsv"]["level"] == [0, None]
+
+
+def test_map_gate_counts_ed_areas(tmp_path, monkeypatch):
+    con, _ = _ed(tmp_path)
+    idx = tmp_path / "index.json"
+    idx.write_text(json.dumps({"states": {"NY": ["081"]}}))
+    monkeypatch.setattr(hsa_geo, "INDEX", idx)
+    g = validate._hsa_map_gate(con)
+    assert g.status == "warn" and "007" in g.detail
