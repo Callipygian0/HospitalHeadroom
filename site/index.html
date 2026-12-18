@@ -174,7 +174,6 @@
     #hsa-dialog .hsa-table-wrap th:nth-child(2), #hsa-dialog .hsa-table-wrap td:nth-child(2) { display: none; }
     #hsa-dialog .hsa-tip { font-size: .74rem; }
     #hsa-dialog .hsa-tip table { font-size: .72rem; }
-    #hsa-dialog .hsa-tip td:last-child { white-space: normal; }
   }
   #hsa-dialog th.n, #hsa-dialog td.n { text-align: right; font-variant-numeric: tabular-nums; }
   #hsa-dialog .legend-title { color: var(--text-primary); }
@@ -187,10 +186,12 @@
   #hsa-dialog .strip i.cur { outline: 2px solid var(--text-primary); outline-offset: 1px; }
   #hsa-dialog .note { font-size: .8rem; color: var(--text-secondary); margin: .7rem 0 0; }
   /* inside the dialog: a modal dialog sits in the top layer, above anything outside it */
-  #hsa-dialog .hsa-tip { z-index: 10; max-width: min(22rem, calc(100vw - 16px)); pointer-events: none; }
+  /* sized to its contents (the shared .tooltip caps width), never wider than the screen */
+  #hsa-dialog .hsa-tip { z-index: 10; width: max-content; max-width: min(32rem, calc(100vw - 16px)); pointer-events: none; }
   #hsa-dialog .hsa-tip .sub { font-size: .78rem; margin: 0; }
   #hsa-dialog .hsa-tip table { font-size: .8rem; margin-top: .3rem; width: auto; }
   #hsa-dialog .hsa-tip th, #hsa-dialog .hsa-tip td { padding: .1rem .4rem; border-bottom: 0; white-space: nowrap; }
+  #hsa-dialog .hsa-tip td:last-child { white-space: normal; min-width: 7rem; }
   #hsa-dialog .hsa-tip tr.cur th, #hsa-dialog .hsa-tip tr.cur td { font-weight: 700; }
 </style>
 </head>
