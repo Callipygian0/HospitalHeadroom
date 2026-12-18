@@ -129,6 +129,9 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
         if con.execute("SELECT count(*) FROM obs WHERE source = 'nhsn_prelim'").fetchone()[0]:
             exp = outlook_doc(con, as_of, experimental=True)
             (tmp / "outlook_experimental.json").write_text(json.dumps(exp, separators=(",", ":")))
+    hsa = hsa_trends(con, as_of)
+    if hsa:
+        (tmp / "hsa_trends.json").write_text(json.dumps(hsa, separators=(",", ":")))
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
     return out
@@ -172,6 +175,30 @@ def rt_latest(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> tupl
         elif kind == "median":
             e["rt"] = _r(value, 2)
     return d, out
+
+
+HSA_WEEKS = 12  # weeks of area-level history shown in the popup
+
+
+def hsa_trends(con: duckdb.DuckDBPyConnection, as_of: date | None = None) -> dict | None:
+    """CDC Rt categories by health service area for the newest HSA_WEEKS estimate
+    dates, as known at `as_of`: {weeks, areas: {code: {virus: [category or null]}}}.
+    Categories use the state panel's labels; null means no estimate that week."""
+    rows = con.execute(f"""
+        WITH k AS ({store.as_of_sql(as_of, source='cdc_rt_hsa')}),
+        w AS (SELECT DISTINCT target_week FROM k ORDER BY target_week DESC LIMIT {HSA_WEEKS})
+        SELECT geo, metric, target_week, value FROM k WHERE target_week IN (SELECT target_week FROM w)
+    """).fetchall()
+    if not rows:
+        return None
+    weeks = sorted({r[2] for r in rows})
+    idx = {w: i for i, w in enumerate(weeks)}
+    areas: dict[str, dict] = {}
+    for geo, metric, week, value in rows:
+        series = areas.setdefault(geo.removeprefix("hsa:"), {}).setdefault(
+            metric.removeprefix("rt_category_"), [None] * len(weeks))
+        series[idx[week]] = RT_LABELS.get(int(value))
+    return {"weeks": [w.isoformat() for w in weeks], "areas": dict(sorted(areas.items()))}
 
 
 STRAIN_MAX_AGE_DAYS = 35  # FluView runs ~2 weeks behind; older than this, treat as stale

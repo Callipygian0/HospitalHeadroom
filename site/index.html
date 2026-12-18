@@ -27,6 +27,8 @@
     --p0: #c6ad8d; --p1: #cc8250; --p2: #b05722; --p3: #823311; --p4: #4f1d0a;
     /* flu strains: validated all-pairs (dataviz validator) on this surface */
     --s-h1: #2f5fb3; --s-h3: #a8313a; --s-b: #b8860b; --s-mix: #cbc2b4;
+    /* area trends (CDC Rt categories): diverging, validated adjacent pairs (dataviz validator) */
+    --t-dec: #2f5fb3; --t-ldec: #87a2d5; --t-flat: #ddd6ca; --t-lgrow: #d98d92; --t-grow: #a8313a; --t-hatch: #b9b0a2;
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
@@ -37,6 +39,7 @@
       --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
       --s-h1: #6f97e0; --s-h3: #e06368; --s-b: #c4920f; --s-mix: #4d463e;
+      --t-dec: #7ea3e6; --t-ldec: #4f6ea6; --t-flat: #3a352f; --t-lgrow: #a8585d; --t-grow: #ec7a7e; --t-hatch: #4d463e;
     }
   }
   :root[data-theme="dark"] {
@@ -47,6 +50,7 @@
       --threshold: #ece6dc; --warn-bg: transparent; --warn-border: #ece6dc;
       --p0: #5a4a3b; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
       --s-h1: #6f97e0; --s-h3: #e06368; --s-b: #c4920f; --s-mix: #4d463e;
+      --t-dec: #7ea3e6; --t-ldec: #4f6ea6; --t-flat: #3a352f; --t-lgrow: #a8585d; --t-grow: #ec7a7e; --t-hatch: #4d463e;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--surface-0); color: var(--text-primary);
@@ -132,6 +136,41 @@
   .strain-bar { display: flex; height: .55rem; margin: .25rem 0 .15rem; max-width: 16rem; gap: 2px; }
   .strain-bar span { display: block; height: 100%; }
   @media (forced-colors: active) { .tile rect.bg { forced-color-adjust: none; } }
+  /* Local trends by area (health service areas): popup */
+  .area-btn { font: inherit; font-size: .88rem; cursor: pointer; color: var(--accent); background: none; border: 1px solid var(--border); border-radius: 6px; padding: .2rem .6rem; margin-top: .3rem; }
+  #hsa-dialog { border: 1px solid var(--rule); border-radius: 10px; padding: 0; width: min(52rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem);
+    background: var(--surface-0); color: var(--text-primary); box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+  #hsa-dialog::backdrop { background: rgba(27, 26, 23, .45); }
+  #hsa-dialog .dlg { padding: 1.1rem 1.3rem 1rem; }
+  #hsa-dialog .top { display: flex; align-items: start; gap: 1rem; }
+  #hsa-dialog h2 { margin: 0; font-size: 1.4rem; line-height: 1.2; }
+  #hsa-close { margin-left: auto; font: inherit; font-size: 1.3rem; line-height: 1; padding: .15rem .55rem; cursor: pointer; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; }
+  #hsa-dialog .context { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: .45rem 0; font-size: .88rem; margin: 0 0 .8rem; }
+  #hsa-dialog .hsa-controls { display: flex; flex-wrap: wrap; gap: .8rem 1.4rem; align-items: center; font-size: .88rem; }
+  #hsa-dialog .week { display: inline-flex; align-items: center; gap: .4rem; font-variant-numeric: tabular-nums; }
+  #hsa-dialog .week strong { min-width: 8rem; text-align: center; }
+  #hsa-dialog .week button { font: inherit; cursor: pointer; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: .2rem .6rem; }
+  #hsa-dialog .week button:disabled { opacity: .4; cursor: default; }
+  #hsa-map { width: 100%; height: auto; max-height: 62vh; display: block; margin: .4rem 0; }
+  #hsa-map .county { stroke: var(--surface-0); stroke-width: .6; }
+  #hsa-map .county.hl { filter: brightness(.9); }
+  #hsa-map .hsa, #hsa-map .edge { fill: none; stroke: var(--text-primary); stroke-width: 1.4; stroke-linejoin: round; pointer-events: none; }
+  #hsa-map { --k: 1; }
+  #hsa-map text { font: 600 calc(12px * var(--k)) system-ui, sans-serif; fill: var(--text-primary); paint-order: stroke; stroke: var(--surface-0); stroke-width: calc(3px * var(--k)); stroke-linejoin: round; pointer-events: none; }
+  #hsa-map text.arrow { font-size: calc(14px * var(--k)); font-weight: 700; }
+  #hsa-map text.small { font-weight: 400; font-size: calc(11px * var(--k)); fill: var(--text-secondary); }
+  #hsa-dialog .hsa-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .8rem; color: var(--text-secondary); margin: .2rem 0 .6rem; }
+  #hsa-dialog .sw { display: inline-block; width: 14px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: .3rem; border: 1px solid var(--border); }
+  #hsa-dialog table { width: 100%; font-size: .85rem; }
+  #hsa-dialog th, #hsa-dialog td { text-align: left; vertical-align: middle; }
+  #hsa-dialog td:first-child { min-width: 9rem; }
+  #hsa-dialog td.nowrap { white-space: nowrap; }
+  #hsa-dialog tr.hl td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  #hsa-dialog .strip { display: inline-flex; gap: 2px; }
+  #hsa-dialog .strip i { width: 10px; height: 14px; border-radius: 2px; display: inline-block; }
+  #hsa-dialog .strip i.cur { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+  #hsa-dialog .note { font-size: .8rem; color: var(--text-secondary); margin: .7rem 0 0; }
+  #hsa-tip { z-index: 1000; }
 </style>
 </head>
 <body>
@@ -205,6 +244,40 @@
 </footer>
 
 <div class="tooltip" id="tip" role="tooltip" hidden></div>
+
+<dialog id="hsa-dialog" aria-labelledby="hsa-title">
+  <div class="dlg">
+    <div class="top">
+      <div>
+        <h2 id="hsa-title">Local infection trends</h2>
+        <p class="sub">By health service area: groups of counties whose residents mostly use the same hospitals. CDC's trend estimates from emergency department visits, not hospital beds.</p>
+      </div>
+      <button type="button" id="hsa-close" aria-label="Close">×</button>
+    </div>
+    <p class="context" id="hsa-context"></p>
+    <div class="hsa-controls">
+      <span class="seg" role="group" aria-label="Virus">
+        <button type="button" data-hsa-virus="flu" aria-pressed="true">Flu</button><button type="button" data-hsa-virus="covid" aria-pressed="false">COVID-19</button><button type="button" data-hsa-virus="rsv" aria-pressed="false">RSV</button>
+      </span>
+      <span class="week"><button type="button" id="hsa-prev" aria-label="Earlier week">◀</button><strong id="hsa-week" aria-live="polite"></strong><button type="button" id="hsa-next" aria-label="Later week">▶</button></span>
+    </div>
+    <div class="warn" id="hsa-stale" role="status" hidden></div>
+    <svg id="hsa-map" role="img" aria-describedby="hsa-map-desc"></svg>
+    <div class="hsa-legend">
+      <span><span class="sw" style="background:var(--t-dec)"></span>↓ Declining</span><span><span class="sw" style="background:var(--t-ldec)"></span>↘ Likely declining</span><span><span class="sw" style="background:var(--t-flat)"></span>→ Not changing</span><span><span class="sw" style="background:var(--t-lgrow)"></span>↗ Likely growing</span><span><span class="sw" style="background:var(--t-grow)"></span>↑ Growing</span><span><span class="sw" style="background:repeating-linear-gradient(45deg, var(--nodata) 0 3px, var(--t-hatch) 3px 4.5px)"></span>No estimate</span>
+    </div>
+    <p class="sub" id="hsa-coverage"></p>
+    <details>
+      <summary>Table of all <span id="hsa-count"></span>, growing first</summary>
+      <table><thead><tr><th scope="col">Area</th><th scope="col">Counties</th><th scope="col">Trend</th><th scope="col">Recent weeks (outlined: week shown)</th></tr></thead><tbody id="hsa-rows"></tbody></table>
+    </details>
+    <p class="note"><strong>Read with care.</strong> CDC's local estimates lean on the statewide picture, so areas in one state often move together; a difference between areas is a hint, not a finding. Categories can swing from week to week.
+      Many areas have no estimate in a given week (CDC marks them "not estimated" or "data unavailable"); that says nothing about whether the virus is there. Hospital beds are not shown by area: since May 2024 CDC publishes hospital data for whole states only.
+      Source: <a href="https://data.cdc.gov/Public-Health-Surveillance/Epidemic-Trends-and-Rt-COVID-19-Influenza-and-RSV-a/ahfs-x44r" target="_blank" rel="noopener">CDC Epidemic Trends and Rt</a>, by health service area. County outlines: US Census Bureau. Not official guidance.</p>
+  </div>
+</dialog>
+<div class="tooltip" id="hsa-tip" role="tooltip" hidden></div>
+<script src="hsa-popup.js"></script>
 
 <script>
 const GRID = [
@@ -495,6 +568,7 @@ function renderPanel() {
     <dt>Occupied now (CDC${d.experimental ? " preliminary" : ""})</dt><dd>${pct(s.occupancy_now, 1)} of staffed beds, week ending ${fmtDate(s.observed_week)}</dd>
     ${d.experimental ? `<dt>Bed capacity (estimated)</dt><dd>${s.capacity_beds != null ? Math.round(s.capacity_beds).toLocaleString("en-US") : "–"} staffed beds, scaled for late reports</dd>` : ""}
     ${rtRow(s.cdc_rt, d.cdc_rt_date)}
+    ${geo !== "US" ? `<dt>Local infection trends</dt><dd><button type="button" class="area-btn" data-area-trends>By health service area: map</button></dd>` : ""}
     ${fillRow(s)}
     ${strainRow(geo)}
     <dt>Average flu stay, last 8 weeks</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
@@ -596,6 +670,16 @@ document.querySelectorAll("button[data-mode]").forEach((b) => b.addEventListener
   document.querySelectorAll("button[data-mode]").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
   render();
 }));
+$("p-stats").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-area-trends]")) return;
+  const geo = state.sel; const s = state.data.states[geo];
+  const rt = (s && s.cdc_rt) || {};
+  const trend = [["flu", "flu"], ["covid", "COVID-19"], ["rsv", "RSV"]].filter(([k]) => rt[k] && rt[k].trend)
+    .map(([k, n]) => `${n} ${rt[k].trend.toLowerCase()}`).join(", ");
+  openAreaTrends(geo, { name: NAMES[geo] || geo, context: s
+    ? `<strong>Statewide beds:</strong> ${pct(s.occupancy_now, 1)} of staffed beds occupied, week ending ${fmtDate(s.observed_week)}${trend ? ` · statewide CDC trend: ${trend}` : ""}. Bed figures exist for the whole state only.`
+    : "" });
+});
 document.querySelector("#state-table").addEventListener("click", (e) => {
   const a = e.target.closest("a[data-geo]"); if (a) { e.preventDefault(); select(a.dataset.geo); $("panel").scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
