@@ -19,7 +19,7 @@ from .metrics import (
 
 log = logging.getLogger(__name__)
 
-STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "fluview_strains", "cdc_levels")  # census is snapshotted, staged later
+STAGED_SOURCES = ("nhsn", "nhsn_prelim", "cdc_rt", "cdc_rt_hsa", "fluview_strains", "cdc_levels")  # census is snapshotted, staged later
 
 
 class SchemaError(RuntimeError):
@@ -142,6 +142,49 @@ def load_rt(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: date, sn
     return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
 
+def load_rt_hsa(con: duckdb.DuckDBPyConnection, csv_path: Path, issue_date: date, snapshot_id: str,
+                table: str = "incoming") -> int:
+    """CDC Rt by health service area -> rt_category_<d> for geo 'hsa:<code>',
+    keyed by origin_date. 'Not Estimated' and 'Data Unavailable' give no row.
+    An area with two different categories on one date (its counties disagree,
+    which CDC's method should not produce) is dropped, not guessed."""
+    con.execute(
+        "CREATE OR REPLACE TEMP TABLE _raw AS SELECT * FROM read_csv(?, all_varchar = true, header = true)",
+        [str(csv_path)],
+    )
+    cols = {r[0] for r in con.execute("DESCRIBE _raw").fetchall()}
+    missing = [c for c in ("hsa_code", "disease", "category", "origin_date") if c not in cols]
+    if missing:
+        raise SchemaError(f"{csv_path.name}: missing expected columns {missing}")
+    cats = " ".join(f"WHEN '{k.lower()}' THEN {v}" for k, v in RT_CATEGORIES.items())
+    dis = " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in RT_DISEASES.items())
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _h AS
+        SELECT 'hsa:' || lpad(trim(hsa_code), 3, '0') AS geo,
+               CAST(TRY_CAST(origin_date AS TIMESTAMP) AS DATE) AS target_week,
+               'rt_category_' || CASE trim(disease) {dis} END AS metric,
+               CAST(CASE lower(trim(category)) {cats} END AS DOUBLE) AS value
+        FROM _raw
+        WHERE nullif(trim(hsa_code), '') IS NOT NULL
+    """)
+    conflicts = con.execute("""
+        SELECT count(*) FROM (SELECT 1 FROM _h WHERE value IS NOT NULL
+                              GROUP BY metric, geo, target_week HAVING count(DISTINCT value) > 1)
+    """).fetchone()[0]
+    if conflicts:
+        log.warning("%s: %d area-dates with conflicting categories dropped", csv_path.name, conflicts)
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE {table} AS
+        SELECT 'cdc_rt_hsa' AS source, metric, geo, target_week,
+               DATE '{issue_date.isoformat()}' AS issue_date, any_value(value) AS value, '{snapshot_id}' AS snapshot_id
+        FROM _h
+        WHERE target_week IS NOT NULL AND metric IS NOT NULL AND value IS NOT NULL
+        GROUP BY metric, geo, target_week
+        HAVING count(DISTINCT value) = 1
+    """)
+    return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
 # FluView virus ids (public health labs) -> our metrics. Unsubtyped A and
 # "subtyping not performed" are pooled; B lineages are pooled.
 STRAIN_OF_VIRUS = {
@@ -239,6 +282,8 @@ def apply_snapshot(con: duckdb.DuckDBPyConnection, folder: Path) -> dict[str, in
             load_fluview(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_levels":
             load_cdc_levels(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
+        elif name == "cdc_rt_hsa":
+            load_rt_hsa(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         elif name == "cdc_rt":
             load_rt(con, folder / entry["filename"], issue_date_for(entry), manifest["snapshot_id"])
         else:

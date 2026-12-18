@@ -106,6 +106,25 @@ SOURCES: tuple[Source, ...] = (
         freshness_url=f"{SOCRATA}/api/views/ahfs-x44r.json",
         required=False,
     ),
+    # The same estimates by health service area (HSA): groups of counties whose
+    # residents mostly use the same hospitals. CDC repeats each area's value on
+    # every county row, so the query collapses them to one row per area, virus
+    # and date. The full history is fetched each time: the store tombstones keys
+    # that vanish from a feed, so a "latest week only" query would look like
+    # mass deletion. Context for the site only, in the area popup.
+    Source(
+        name="cdc_rt_hsa",
+        filename="cdc_rt_hsa.csv",
+        url=f"{SOCRATA}/resource/ahfs-x44r.csv?" + urlencode({
+            "$select": "hsa_code,disease,category,origin_date",
+            "$where": "estimate_level='HSA' AND horizon='0'",
+            "$group": "hsa_code,disease,category,origin_date",
+            "$order": "origin_date,hsa_code,disease",
+            "$limit": 1000000,
+        }),
+        freshness_url=f"{SOCRATA}/api/views/ahfs-x44r.json",
+        required=False,
+    ),
     # CDC FluView: flu strain mix from state public health labs, season to
     # date. Context for the site only; not used by the model (decision log).
     FluViewSource(

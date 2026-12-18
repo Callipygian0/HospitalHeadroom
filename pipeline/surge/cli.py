@@ -17,6 +17,7 @@ from . import (
     backtest,
     config,
     forecasts,
+    hsa_geo,
     ledger,
     publish,
     scorecard,
@@ -150,6 +151,14 @@ def cmd_backtest(args) -> int:
     return 0
 
 
+def cmd_hsa_geo(args) -> int:
+    from .sources import client
+    with client() as c:
+        meta = hsa_geo.build(hsa_geo.fetch_assignment(c), hsa_geo.fetch_atlas(c))
+    log.info("map files for %d states written to %s", len(meta["states"]), hsa_geo.SITE_DIR)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(prog="surge")
@@ -176,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
     bt = sub.add_parser("backtest", help="calibration backtest over all archived forecast rounds")
     bt.add_argument("--out", default=str(config.DATA / "backtest" / "calibration.json"))
     bt.set_defaults(fn=cmd_backtest)
+
+    sub.add_parser("hsa-geo", help="rebuild the per-state area map files in site/hsa/").set_defaults(fn=cmd_hsa_geo)
 
     args = p.parse_args(argv)
     return args.fn(args)

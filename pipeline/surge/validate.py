@@ -7,7 +7,7 @@ from datetime import date
 
 import duckdb
 
-from . import config, levels, store
+from . import config, hsa_geo, levels, store
 
 
 @dataclass
@@ -88,6 +88,7 @@ def run(con: duckdb.DuckDBPyConnection, rows_added: int, today: date) -> list[Ga
     # 7. Our copy of CDC's level cut-offs must still reproduce CDC's published
     #    levels (recent 8 weeks). A mismatch means CDC changed its thresholds.
     gates.append(_level_thresholds_gate(con))
+    gates.append(_hsa_map_gate(con))
 
     return gates
 
@@ -109,6 +110,24 @@ def _level_thresholds_gate(con: duckdb.DuckDBPyConnection) -> Gate:
     return Gate("cdc_level_thresholds", "pass" if not bad else "warn",
                 f"{len(rows)} state-weeks checked; not reproduced: {bad or 'none'}"
                 + (f" (CDC may have changed its cut-offs; ours copied {levels.THRESHOLDS_COPIED})" if bad else ""))
+
+
+def _hsa_map_gate(con: duckdb.DuckDBPyConnection) -> Gate:
+    """CDC's areas in the newest estimate must all be drawn by the committed map
+    files (site/hsa/), or the popup silently shows them as missing. A mismatch
+    means CDC changed its county-to-area assignment: re-run `surge hsa-geo`."""
+    drawn = hsa_geo.known_codes()
+    codes = {r[0].removeprefix("hsa:") for r in con.execute(f"""
+        WITH k AS ({store.as_of_sql(source='cdc_rt_hsa')})
+        SELECT DISTINCT geo FROM k WHERE target_week = (SELECT max(target_week) FROM k)
+    """).fetchall()}
+    if not codes:
+        return Gate("hsa_map_current", "pass", "no area-level data yet")
+    if drawn is None:
+        return Gate("hsa_map_current", "warn", "site/hsa/index.json missing: run surge hsa-geo")
+    extra = sorted(codes - drawn)
+    return Gate("hsa_map_current", "warn" if extra else "pass",
+                f"{len(codes)} areas with estimates; not on the map: {', '.join(extra[:10]) or 'none'}")
 
 
 def summarise(gates: list[Gate]) -> dict:
