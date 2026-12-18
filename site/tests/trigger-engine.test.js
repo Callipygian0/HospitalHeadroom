@@ -101,3 +101,12 @@ test("trend condition reads the FluSight horizon and starts scoring with the for
   const sigNoTrend = { ...sig, trend: undefined };
   assert.doesNotThrow(() => E.replay(sigNoTrend, plan, 85));
 });
+
+test("level condition compares CDC level codes for the chosen virus", () => {
+  const sig = { decision_dates: ["2022-10-01", "2022-10-08", "2022-10-15"], occupancy: [80, 80, 80], growth: {}, chance: {},
+    level: { flu: [1, 3, 4], covid: [4, 4, 4] } };
+  const plan = { join: "all", minWeeks: 1, standDown: { gap: 0, weeks: 1 },
+    conditions: [{ signal: "level", virus: "flu", op: ">=", value: 3 }] };
+  assert.equal(E.scoreStart(plan), null);  // levels replay from the start
+  assert.deepEqual(E.replay(sig, plan, 85).firings, [1]);
+});

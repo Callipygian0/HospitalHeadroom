@@ -7,7 +7,7 @@ from datetime import date
 
 import duckdb
 
-from . import config, store
+from . import config, levels, store
 
 
 @dataclass
@@ -85,7 +85,30 @@ def run(con: duckdb.DuckDBPyConnection, rows_added: int, today: date) -> list[Ga
         jump = nat[0][0] / nat[1][0] - 1
         gates.append(Gate("national_jump", "pass" if abs(jump) <= 0.25 else "warn", f"{jump:+.1%} week on week"))
 
+    # 7. Our copy of CDC's level cut-offs must still reproduce CDC's published
+    #    levels (recent 8 weeks). A mismatch means CDC changed its thresholds.
+    gates.append(_level_thresholds_gate(con))
+
     return gates
+
+
+def _level_thresholds_gate(con: duckdb.DuckDBPyConnection) -> Gate:
+    rows = con.execute(f"""
+        WITH k AS ({store.as_of_sql(source='cdc_levels')})
+        SELECT geo, target_week, regexp_extract(metric, '([a-z]+)$', 1) AS v,
+               max(value) FILTER (metric LIKE 'cdc_level_rate%'),
+               max(value) FILTER (metric NOT LIKE 'cdc_level_rate%')
+        FROM k WHERE target_week > (SELECT max(target_week) FROM k) - INTERVAL 56 DAY
+        GROUP BY ALL
+    """).fetchall()
+    if not rows:
+        return Gate("cdc_level_thresholds", "pass", "no published CDC levels in store")
+    cuts = levels.thresholds()
+    bad = sorted({(g, v) for g, _, v, rate, lvl in rows
+                  if rate is not None and lvl is not None and (v, g) in cuts and levels.disagrees(rate, int(lvl), cuts[(v, g)])})
+    return Gate("cdc_level_thresholds", "pass" if not bad else "warn",
+                f"{len(rows)} state-weeks checked; not reproduced: {bad or 'none'}"
+                + (f" (CDC may have changed its cut-offs; ours copied {levels.THRESHOLDS_COPIED})" if bad else ""))
 
 
 def summarise(gates: list[Gate]) -> dict:

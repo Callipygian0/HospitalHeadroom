@@ -38,6 +38,12 @@ NHSN_METRICS: tuple[Metric, ...] = (
     Metric("covid_admissions", "totalconfc19newadm", "New confirmed COVID-19 admissions, weekly total"),
     Metric("flu_admissions", "totalconfflunewadm", "New confirmed influenza admissions, weekly total"),
     Metric("rsv_admissions", "totalconfrsvnewadm", "New confirmed RSV admissions, weekly total"),
+    # Second exception to "counts only": CDC's admission rates per 100,000, the
+    # exact figures CDC's admission levels are defined on (levels.py). Plain
+    # rates, one scale; used only to replay CDC's levels, never in the model.
+    Metric("covid_admission_rate", "totalconfc19newadmper100k", "CDC rate of new COVID-19 admissions per 100,000"),
+    Metric("flu_admission_rate", "totalconfflunewadmper100k", "CDC rate of new influenza admissions per 100,000"),
+    Metric("rsv_admission_rate", "totalconfrsvnewadmper100k", "CDC rate of new RSV admissions per 100,000"),
     # Reporting coverage (counts of hospitals)
     Metric("hospitals_reporting_beds", "numinptbedshosprep", "Hospitals reporting inpatient beds"),
     # The one exception to "counts only": NHSN publishes no count of hospitals
