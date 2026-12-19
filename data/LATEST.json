@@ -1,68 +1,68 @@
 {
-  "snapshot_id": "20261218T1908Z",
-  "published_at": "2026-12-18T19:12:13+00:00",
+  "snapshot_id": "20261219T1519Z",
+  "published_at": "2026-12-19T15:22:48+00:00",
   "sources": {
     "nhsn": {
       "sha256": "db1d6d1eba10cedc9e38621f9e85cbb176f2b8d06a1de1eef9ecf259267dfa5b",
       "bytes": 40294462,
       "source_updated_at": "2026-12-18T14:32:42+00:00",
-      "fetched_at": "2026-12-18T19:08:39+00:00",
+      "fetched_at": "2026-12-19T15:19:30+00:00",
       "error": null
     },
     "nhsn_prelim": {
       "sha256": "47aabcb474d702d6dcf414d97209c39aa36da437e9ed3358f3e6aba37de4bb71",
       "bytes": 41828119,
       "source_updated_at": "2026-12-16T16:57:17+00:00",
-      "fetched_at": "2026-12-18T19:08:52+00:00",
+      "fetched_at": "2026-12-19T15:20:24+00:00",
       "error": null
     },
     "cdc_levels": {
       "sha256": "f3c01eb70be2b8b3a2556b77ea438a2c569e75148e741cdfec88a73b3d4b8eb9",
       "bytes": 254294,
       "source_updated_at": "2026-12-18T14:39:46+00:00",
-      "fetched_at": "2026-12-18T19:09:02+00:00",
+      "fetched_at": "2026-12-19T15:20:30+00:00",
       "error": null
     },
     "cdc_rt": {
       "sha256": "52d4a4c16f7af0b5f2bbae68ae4c1107e8f5a50dc29500fc0a819ed0b3917f04",
       "bytes": 203044,
       "source_updated_at": "2026-12-18T15:06:39+00:00",
-      "fetched_at": "2026-12-18T19:09:02+00:00",
+      "fetched_at": "2026-12-19T15:20:30+00:00",
       "error": null
     },
     "cdc_rt_hsa": {
       "sha256": "8fd3f5a31d77892ee6ca8e8f4ff87b4547d3a2fe8a3ad1493a5adeac9435b440",
       "bytes": 1527306,
       "source_updated_at": "2026-12-18T15:06:39+00:00",
-      "fetched_at": "2026-12-18T19:09:03+00:00",
+      "fetched_at": "2026-12-19T15:20:31+00:00",
       "error": null
     },
     "nssp_ed": {
       "sha256": "fd6f54140e69031d999edd6e54920682d979df8dce769734904993f24b2d8d48",
       "bytes": 1612673,
       "source_updated_at": "2026-12-16T17:16:16+00:00",
-      "fetched_at": "2026-12-18T19:09:05+00:00",
+      "fetched_at": "2026-12-19T15:20:33+00:00",
       "error": null
     },
     "nssp_ed_state": {
       "sha256": "e966ac7aa105b074c9fed96283c959eb99f8e51a1858e600c771d3d8ade04fd9",
       "bytes": 88017,
       "source_updated_at": "2026-12-16T17:16:16+00:00",
-      "fetched_at": "2026-12-18T19:09:07+00:00",
+      "fetched_at": "2026-12-19T15:20:34+00:00",
       "error": null
     },
     "fluview_strains": {
       "sha256": "d1a0720dbababb36bb7cf8e95257c67deba2ded6f59497695471149a135d92db",
       "bytes": 186837,
       "source_updated_at": null,
-      "fetched_at": "2026-12-18T19:09:07+00:00",
+      "fetched_at": "2026-12-19T15:20:35+00:00",
       "error": null
     },
     "census_population": {
       "sha256": "b8b50bd345d8a5f33d5c8a28c95aeaa0a50971356f000d9b48276a65fd9022a7",
       "bytes": 41378,
       "source_updated_at": null,
-      "fetched_at": "2026-12-18T19:09:08+00:00",
+      "fetched_at": "2026-12-19T15:20:35+00:00",
       "error": null
     }
   },
@@ -77,7 +77,7 @@
       {
         "name": "recency",
         "status": "pass",
-        "detail": "latest week 2026-12-12, 6 days old"
+        "detail": "latest week 2026-12-12, 7 days old"
       },
       {
         "name": "state_coverage",
