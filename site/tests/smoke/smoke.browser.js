@@ -47,7 +47,9 @@ async function open(t, url = "", opts = {}) {
   await page.goto(base + url);
   return page;
 }
-const hash = (p) => p.evaluate(() => location.hash);
+// The address can update a moment after an action (e.g. on the dialog's close event): wait for it.
+const hashIs = (p, h) => p.waitForFunction((x) => location.hash === x, h, { timeout: 5000 })
+  .catch(async () => assert.equal(await p.evaluate(() => location.hash), h));
 const dialogOpen = (p) => p.evaluate(() => document.getElementById("hsa-dialog").open);
 const panel = (p, name) => p.waitForFunction((n) => document.getElementById("p-name").textContent === n, name);
 const ready = (p) => p.waitForFunction(() => document.querySelectorAll(".tile .pv").length > 40 && document.querySelector(".tile .pv").textContent !== "");
@@ -86,22 +88,22 @@ test("click a state, click again for its area map; address follows", async (t) =
   const p = await open(t);
   await ready(p);
   await p.click('.tile[data-geo="CT"]');
-  assert.equal(await hash(p), "#CT");
+  await hashIs(p, "#CT");
   await panel(p, "Connecticut");
   await p.hover('.tile[data-geo="CT"]');
   assert.match(await p.textContent("#tip"), /Click again for local areas/);
   await p.click('.tile[data-geo="CT"]');
   await p.waitForSelector("#hsa-map .county");
   assert.equal(await dialogOpen(p), true);
-  assert.equal(await hash(p), "#CT/areas/flu");
+  await hashIs(p, "#CT/areas/flu");
   await p.click('[data-hsa-virus="covid"]');
-  assert.equal(await hash(p), "#CT/areas/covid");
+  await hashIs(p, "#CT/areas/covid");
   const week = await p.textContent("#hsa-week");
   await p.click("#hsa-prev");
   assert.notEqual(await p.textContent("#hsa-week"), week, "the week arrows step back");
   await p.keyboard.press("Escape");
   assert.equal(await dialogOpen(p), false);
-  assert.equal(await hash(p), "#CT");
+  await hashIs(p, "#CT");
 });
 
 test("area map hover card is visible inside the dialog and fits its text", async (t) => {
@@ -154,7 +156,7 @@ test("phone: tap twice opens the area map, page doesn't scroll sideways", async 
   await p.tap('.tile[data-geo="CT"]');
   await p.tap('.tile[data-geo="CT"]');
   await p.waitForSelector("#hsa-map .county");
-  assert.equal(await hash(p), "#CT/areas/flu");
+  await hashIs(p, "#CT/areas/flu");
   const wide = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
   assert.ok(wide[0] <= wide[1] + 1, `page is ${wide[0]}px wide on a ${wide[1]}px screen`);
 });
