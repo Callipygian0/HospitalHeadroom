@@ -12,3 +12,14 @@ jobs:
         with:
           node-version: 20
       - run: node --test site/tests/*.test.js
+  browser:
+    # Opens the real pages in Chromium on frozen data (site/tests/smoke/fixtures).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-save --no-package-lock playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: node --test site/tests/smoke/smoke.browser.js
