@@ -63,6 +63,9 @@ test("main page: map, panel, what changed, no calibration badge", async (t) => {
   assert.match(await p.innerText("#changes"), /Since the last update/);
   assert.ok(!(await p.content()).includes("Not yet calibrated"));
   assert.equal(await p.getAttribute('link[rel="icon"][type="image/svg+xml"]', "href"), "favicon.svg");
+  assert.equal(await p.getAttribute('link[rel="alternate"][type="application/atom+xml"]', "href"), "data/feeds/all.xml");
+  assert.equal(await p.getAttribute('#changes a[href="data/feeds/all.xml"]', "type"), "application/atom+xml");
+  assert.equal(await p.getAttribute("#p-stats a.feed-link", "href"), "data/feeds/US.xml");
 });
 
 test("threshold and window drive the title and the what-changed box", async (t) => {
@@ -90,6 +93,7 @@ test("click a state, click again for its area map; address follows", async (t) =
   await p.click('.tile[data-geo="CT"]');
   await hashIs(p, "#CT");
   await panel(p, "Connecticut");
+  assert.equal(await p.getAttribute("#p-stats a.feed-link", "href"), "data/feeds/CT.xml");
   await p.hover('.tile[data-geo="CT"]');
   assert.match(await p.textContent("#tip"), /Click again for local areas/);
   await p.click('.tile[data-geo="CT"]');

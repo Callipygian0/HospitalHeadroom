@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import (
     backtest,
+    feeds,
     config,
     forecasts,
     hsa_geo,
@@ -96,6 +97,8 @@ def _stage_validate_publish(con, folder: Path | None, today: date, new_rounds: i
     ledger.save(led)
     # What changed: the last outlook published from different inputs, for the site to compare against.
     log.info("previous outlook for comparison: %s", "written" if ledger.write_previous(led, config.MARTS) else "none yet")
+    # Atom feeds per state and for notable moves, from the same ledger.
+    log.info("feeds: %d written", feeds.write(led, config.MARTS))
     # Mark matured forecasts against what happened (the live track record).
     (config.MARTS / "track_record.json").write_text(json.dumps(scorecard.mark(con, led), separators=(",", ":")))
     # Trigger Designer: each state's signals as known at the time, for replaying rules in the browser.
