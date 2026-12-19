@@ -7,3 +7,4 @@ data/staged/
 data/marts/
 site/dist/
 .DS_Store
+node_modules/
