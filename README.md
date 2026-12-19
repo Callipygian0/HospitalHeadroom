@@ -40,6 +40,15 @@ uv run surge publish --as-of 2025-01-15 --out /tmp/then   # the site as it would
 uv run surge rebuild          # replay every raw snapshot into a fresh store
 ```
 
+Site tests (Node 20):
+
+```bash
+node --test site/tests/*.test.js                 # trigger engine, no browser
+npm install --no-save playwright && npx playwright install chromium
+node --test site/tests/smoke/smoke.browser.js    # pages in Chromium, on frozen data
+node site/tests/smoke/refresh-fixtures.mjs       # re-snapshot that data from the live site
+```
+
 In production this runs on a schedule via `.github/workflows/pipeline.yml`.
 
 See [docs/adr/0001-data-orchestration.md](docs/adr/0001-data-orchestration.md) for the data architecture.
