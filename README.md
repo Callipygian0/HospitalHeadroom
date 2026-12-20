@@ -55,4 +55,6 @@ See [docs/adr/0001-data-orchestration.md](docs/adr/0001-data-orchestration.md) f
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+Code: MIT — see [LICENSE](LICENSE).
+
+Published data (the files under `/data/` and the release assets Headroom produces): [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); credit "Headroom (HospitalHeadroom.org)". The CDC source data is US public domain. See the [Open data page](https://hospitalheadroom.org/data.html).

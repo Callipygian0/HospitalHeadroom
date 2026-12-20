@@ -176,6 +176,17 @@ test("methods page loads with its anchors", async (t) => {
   for (const id of ["how-well", "track-record", "areas", "triggers"]) assert.ok(await p.$(`#${id}`), `#${id} exists`);
 });
 
+test("open data page: nav, sections, links to files that exist", async (t) => {
+  const p = await open(t, "data.html");
+  assert.equal(await p.$eval('nav a[aria-current="page"]', (a) => a.textContent), "Data");
+  for (const id of ["csv", "json", "feeds", "archive", "sources", "cite", "licence"]) assert.ok(await p.$(`#${id}`), `#${id} exists`);
+  const hrefs = await p.$$eval('a[href^="data/"]', (as) => as.map((a) => a.getAttribute("href")));
+  assert.ok(hrefs.length >= 12, "links to the files");
+  // Only some files are kept as fixtures; those the page names must be spelled right.
+  for (const f of ["outlook.json", "outlook_experimental.json", "outlook_previous.json", "hsa_trends.json", "states/NY.json", "signals/US.json"])
+    assert.ok(hrefs.includes(`data/${f}`) && fs.existsSync(path.join(DATA, f)), `links data/${f}`);
+});
+
 test("trigger designer replays a plan", async (t) => {
   const p = await open(t, "trigger.html");
   await p.waitForFunction(() => /\d+ of \d+/.test(document.body.innerText));
