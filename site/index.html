@@ -7,6 +7,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="alternate" type="application/atom+xml" title="Headroom: notable moves, all states" href="data/feeds/all.xml">
 <meta name="claude:search" content="An experimental outlook of US hospital bed pressure: a tile map of states shaded by the chance that occupied beds pass a threshold you choose within one to three weeks. Move the threshold slider, pick a time window and click a state to see its occupancy history, projection band and week-by-week chances. Built on CDC hospital data and CDC's FluSight flu forecasts; similar to a forecast dashboard or exceedance map.">
 <meta name="description" content="Experimental: the chance US hospital beds pass a threshold you choose within 1–3 weeks, built on CDC's official forecasts.">
 <style>
@@ -555,7 +556,7 @@ function renderChanges() {
     ? [up.length ? `${what}, up: ${list(up)}.` : "", down.length ? `${up.length ? "Down" : what + ", down"}: ${list(down)}.` : ""].filter(Boolean).join(" ")
     : `${what}: no state moved by 5 points or more.`;
   box.innerHTML = `<p><strong>Since the last update</strong>${news.length ? `: new ${news.join(" and ")}.` : "."}${nat}</p><p>${moved}</p>`
-    + `<p class="sub">Compared with the outlook published ${fmtDate(p.recorded_at.slice(0, 10))} (hospital data to ${fmtDate(p.observed_week)}).</p>`;
+    + `<p class="sub">Compared with the outlook published ${fmtDate(p.recorded_at.slice(0, 10))} (hospital data to ${fmtDate(p.observed_week)}). <a href="data/feeds/all.xml" type="application/atom+xml">Follow notable moves by feed</a>.</p>`;
   box.hidden = false;
 }
 
@@ -664,7 +665,8 @@ function renderPanel() {
     ${fillRow(s)}
     ${strainRow(geo)}
     <dt>Average flu stay, last 8 weeks</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
-    <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>` : "";
+    <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>
+    <dt>Follow updates</dt><dd><a href="data/feeds/${geo}.xml" type="application/atom+xml" class="feed-link">Feed for ${NAMES[geo] || geo}</a> <span class="sub">(for a feed reader)</span></dd>` : "";
   const t = d.thresholds.findIndex((x) => Math.abs(x - state.thr) < 1e-9);
   document.querySelector("#p-weeks tbody").innerHTML = s && s.weeks ? s.weeks.map((wk, i) =>
     `<tr><td>${fmtDate(wk)}</td><td>${pct(s.p50[i], 1)}</td><td>${pct(s.p10[i], 1)}–${pct(s.p90[i], 1)}</td><td>${probText(s.exceed[t][i], floor, ceil)}</td></tr>`).join("") : "";
