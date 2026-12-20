@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open data — Headroom</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="description" content="Every file Headroom publishes: the outlook, state histories, feeds and CSVs, with field notes and how to cite them.">
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #faf7f2;
+    --surface-1: #faf7f2;
+    --border: #d9d2c5;
+    --rule: #1b1a17;
+    --text-primary: #1b1a17;
+    --text-secondary: #6b6458;
+    --accent: #22396b;
+    --flag-red: #a8313a;
+    --nodata: #ebe5da;
+    --band: rgba(194, 90, 32, 0.16);
+    --line: #1b1a17;
+    --proj: #a8313a;
+    --threshold: #1b1a17;
+    --warn-bg: transparent;
+    --warn-border: #1b1a17;
+    --cal-1: #2f5fb3; --cal-2: #a8313a;
+    --p0: #c6ad8d; --p1: #cc8250; --p2: #b05722; --p3: #823311; --p4: #4f1d0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-0: #0f1726; --surface-1: #0f1726; --border: #263450; --rule: #e7ebf3;
+      --text-primary: #e7ebf3; --text-secondary: #9ba7bf; --accent: #9db6e3; --flag-red: #e36b6f;
+      --nodata: #1b2639; --band: rgba(235, 148, 85, 0.2); --line: #e7ebf3; --proj: #e36b6f;
+      --threshold: #e7ebf3; --warn-bg: transparent; --warn-border: #e7ebf3;
+      --cal-1: #6f97e0; --cal-2: #e06368;
+      --p0: #4a4a55; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
+    }
+  }
+  :root[data-theme="dark"] {
+      color-scheme: dark;
+      --surface-0: #0f1726; --surface-1: #0f1726; --border: #263450; --rule: #e7ebf3;
+      --text-primary: #e7ebf3; --text-secondary: #9ba7bf; --accent: #9db6e3; --flag-red: #e36b6f;
+      --nodata: #1b2639; --band: rgba(235, 148, 85, 0.2); --line: #e7ebf3; --proj: #e36b6f;
+      --threshold: #e7ebf3; --warn-bg: transparent; --warn-border: #e7ebf3;
+      --cal-1: #6f97e0; --cal-2: #e06368;
+      --p0: #4a4a55; --p1: #93441a; --p2: #c8622a; --p3: #eb9455; --p4: #f8c597;
+  }
+  * { box-sizing: border-box; }
+  .calfig { margin: 1rem 0 1.5rem; }
+  .calfig svg { width: 100%; max-width: 560px; height: auto; display: block; }
+  .cal .grid { stroke: var(--border); stroke-width: 1; }
+  .cal .diag { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .cal .tick, .cal .note { fill: var(--text-secondary); font-size: 12px; }
+  .cal .axis { fill: var(--text-primary); font-size: 13px; }
+  .cal .lab { font-size: 13px; font-weight: 600; }
+  .cal .link { fill: none; stroke-width: 2; opacity: .45; }
+  .cal .hit { fill: transparent; }
+  .cal .pt circle:not(.hit) { stroke: var(--surface-0); stroke-width: 2; }
+  .cal .pt:hover circle:not(.hit) { r: 7; }
+  .calfig .legend { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .88rem; margin-bottom: .3rem; }
+  .calfig .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: .4rem; vertical-align: -1px; }
+  .calfig figcaption { font-size: .88rem; color: var(--text-secondary); margin-top: .3rem; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* Bulletin: serif for headings and headline figures, sans for controls and data */
+  h1, h2, .brand, .headline, .warn, summary, footer strong { font-family: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif; }
+  a { color: var(--accent); }
+  header { background: var(--surface-0); color: var(--text-primary); position: relative; padding-bottom: 6px; }
+  /* masthead rule: a quiet nod to the flag, navy over red */
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
+    background: linear-gradient(var(--accent) 0 2px, transparent 2px 4px, var(--flag-red) 4px 6px); }
+  header .brand .star { color: var(--flag-red); font-size: .55em; vertical-align: .55em; margin-left: .12em; }
+  header .inner { max-width: 74rem; margin: 0 auto; padding: .7rem 1rem; display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+  header .inner { padding-top: 1rem; padding-bottom: .75rem; }
+  header .brand { font-weight: 700; font-size: 1.85rem; letter-spacing: -.01em; line-height: 1; }
+  header .brand small { font-weight: 400; font-style: italic; color: var(--text-secondary); margin-left: .55rem; font-size: .95rem; letter-spacing: 0; }
+  header nav { margin-left: auto; display: flex; gap: 1.2rem; font-size: .92rem; }
+  header nav a { color: var(--text-primary); text-decoration: none; opacity: .6; font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; }
+  header nav a[aria-current="page"] { opacity: 1; border-bottom: 2px solid var(--flag-red); padding-bottom: 3px; }
+  header nav a[aria-disabled="true"] { cursor: default; }
+  main { max-width: 74rem; margin: 0 auto; padding: 1rem; }
+  .warn { border-top: 1px solid var(--warn-border); border-bottom: 1px solid var(--warn-border); padding: .5rem 0; margin: 0 0 1.5rem; font-size: .98rem; font-style: italic; font-family: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif; }
+  article { max-width: 44rem; }
+  article h1 { font-size: 2rem; margin: .6rem 0 .3rem; line-height: 1.15; }
+  article h2 { font-size: 1.35rem; margin: 2rem 0 .4rem; padding-top: .6rem; border-top: 1px solid var(--rule); }
+  article p, article li { font-size: 1rem; line-height: 1.6; }
+  article .lede { font-size: 1.1rem; color: var(--text-secondary); margin-top: 0; }
+  .formula { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9rem; background: transparent; border-left: 2px solid var(--accent); padding: .3rem .8rem; margin: .6rem 0; overflow-x: auto; }
+  table { border-collapse: collapse; font-size: .92rem; margin: .6rem 0; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .35rem .8rem .35rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-weight: 600; color: var(--text-secondary); }
+  td.n { text-align: right; }
+  footer { max-width: 74rem; margin: 0 auto; padding: 0 1rem 2rem; color: var(--text-secondary); font-size: .8rem; }
+  footer .credit { margin-top: .3rem; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; }
+  dl.files dt { font-weight: 600; margin-top: 1rem; }
+  dl.files dd { margin: .2rem 0 0 0; }
+  .cite { border-left: 2px solid var(--accent); padding: .3rem .8rem; margin: .6rem 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="inner">
+    <div class="brand"><a href="./" style="color:inherit;text-decoration:none">Headroom</a><span class="star">★</span><small>HospitalHeadroom.org</small></div>
+    <nav aria-label="Main">
+      <a href="./">Outlook</a>
+      <a href="trigger.html">Trigger Designer</a>
+      <a aria-disabled="true" title="Coming soon">Backtest</a>
+      <a href="methods.html">Methods</a>
+      <a href="data.html" aria-current="page">Data</a>
+    </nav>
+  </div>
+</header>
+<main>
+<p class="warn">Experimental. Not official guidance. These files are a statistical outlook built from public CDC data; they are not a CDC product.</p>
+<article>
+<h1>Open data</h1>
+<p class="lede">Everything the site draws is a plain file you can download. Nothing here needs a key, an account or a scraper.</p>
+
+<h2 id="basics">The basics</h2>
+<ul>
+  <li><strong>Where:</strong> every file lives under <code>https://hospitalheadroom.org/data/</code>. Cross-origin requests are allowed, so a page on another site can fetch them directly.</li>
+  <li><strong>When:</strong> the pipeline checks CDC's sources twice a day and rebuilds only when something changed. Hospital data is weekly (weeks end on Saturday), so most days nothing moves.</li>
+  <li><strong>Units:</strong> occupancy and shares are fractions (0.85 means 85% of staffed beds in use). Chances are fractions too, kept between 0.01 and 0.99: the model never claims certainty.</li>
+  <li><strong>States:</strong> two-letter codes, plus <code>US</code> for the nation. Some files also carry territories.</li>
+  <li><strong>Missing values:</strong> <code>null</code> in JSON, an empty cell in CSV.</li>
+</ul>
+
+<h2 id="csv">Spreadsheet-friendly (CSV)</h2>
+<dl class="files">
+  <dt><a href="data/csv/outlook.csv"><code>csv/outlook.csv</code></a></dt>
+  <dd>The current outlook, one row per state and week ahead: today's occupancy, the 10th, 50th and 90th percentile forecast, and the chance occupancy is above 60%, 61% … 100% that week (<code>p_above_60</code> … <code>p_above_100</code>). <code>low_coverage</code> is true where too few hospitals reported to trust the state's figure.</dd>
+  <dt><a href="data/csv/history.csv"><code>csv/history.csv</code></a></dt>
+  <dd>Weekly history for every state since August 2020: total and ICU occupancy, the share of beds holding COVID-19, flu or RSV patients, those patients by virus, new respiratory admissions, and the share of hospitals reporting. <code>flags</code> lists data warnings, separated by semicolons.</dd>
+</dl>
+
+<h2 id="json">The files the site uses (JSON)</h2>
+<dl class="files">
+  <dt><a href="data/outlook.json"><code>outlook.json</code></a></dt>
+  <dd>The main map's outlook. Top level: <code>generated_at</code>, <code>as_of</code>, <code>forecast_reference_date</code> (the week CDC's forecasts start from), <code>thresholds</code> (0.60 to 1.00) and <code>states</code>. Each state has <code>weeks</code>, <code>p10</code>/<code>p50</code>/<code>p90</code>, and <code>exceed[t][w]</code>: the chance of being above <code>thresholds[t]</code> in <code>weeks[w]</code>. Also today's occupancy, the virus mix, length of stay and reporting coverage.</dd>
+  <dt><a href="data/outlook_experimental.json"><code>outlook_experimental.json</code></a></dt>
+  <dd>The same shape for the experimental model (all three viruses), with its own warning and track record.</dd>
+  <dt><a href="data/outlook_previous.json"><code>outlook_previous.json</code></a></dt>
+  <dd>Last week's outlook, kept so the "What changed" box can compare. Same <code>exceed</code> layout.</dd>
+  <dt><a href="data/current.json"><code>current.json</code></a></dt>
+  <dd>The latest observed week for every state and territory: occupancy, ICU occupancy, respiratory share, respiratory admissions and their week-on-week change, reporting share, flags. Also <code>snapshot_id</code>, which names the exact CDC download behind it.</dd>
+  <dt><a href="data/states/NY.json"><code>states/XX.json</code></a></dt>
+  <dd>One state's full weekly history (the same columns as <code>history.csv</code>, as parallel arrays). Swap <code>NY</code> for any state code.</dd>
+  <dt><a href="data/hsa_trends.json"><code>hsa_trends.json</code></a></dt>
+  <dd>Local health service areas: CDC's epidemic-trend estimates and emergency department visit shares by area, behind the area map.</dd>
+  <dt><a href="data/signals/US.json"><code>signals/XX.json</code></a></dt>
+  <dd>The Trigger Designer's inputs for one state: occupancy, growth and chance as they were known on each past date, so a plan can be replayed without hindsight.</dd>
+  <dt><a href="data/track_record.json"><code>track_record.json</code></a></dt>
+  <dd>How past forecasts have scored once the weeks they forecast arrived, for the default, experimental and naive models. See <a href="methods.html#how-well">how well it works</a>.</dd>
+</dl>
+
+<h2 id="feeds">Feeds</h2>
+<p>Atom feeds announce each new outlook: <a href="data/feeds/all.xml"><code>feeds/all.xml</code></a> for the country, and <code>feeds/XX.xml</code> per state (for example <a href="data/feeds/NY.xml"><code>feeds/NY.xml</code></a>). Any feed reader will do.</p>
+
+<h2 id="archive">The full archive</h2>
+<p>Each pipeline run that changes anything is saved as a <a href="https://github.com/Callipygian0/HospitalHeadroom/releases">release on GitHub</a>, with the raw CDC downloads (CSV) and the working store (Parquet, readable by DuckDB, pandas or Polars):</p>
+<ul>
+  <li><code>observations.parquet</code>: every value ever downloaded, with when it was first and last seen, so you can ask what was known on any past date.</li>
+  <li><code>forecasts.parquet</code>: CDC forecast hub submissions used by the model.</li>
+  <li><code>ledger.parquet</code>: every outlook Headroom has published, frozen when it was made. This is what the track record is scored from.</li>
+  <li><code>trends.parquet</code>: local-area trend history.</li>
+  <li><code>manifest.json</code>: what was downloaded, when, and its checksum.</li>
+</ul>
+
+<h2 id="sources">Where it comes from</h2>
+<p>All inputs are public US government data, mostly from <a href="https://data.cdc.gov">data.cdc.gov</a>:</p>
+<table>
+  <tr><th>What</th><th>Source</th></tr>
+  <tr><td>Hospital beds and respiratory patients</td><td>CDC NHSN Weekly Hospital Respiratory Data (<code>ua7e-t2fy</code>, preliminary <code>mpgq-jmmr</code>)</td></tr>
+  <tr><td>CDC's admission levels</td><td><code>vdzy-6i9v</code></td></tr>
+  <tr><td>Epidemic trends (Rt), state and local</td><td>CDC Current Epidemic Trends (<code>ahfs-x44r</code>)</td></tr>
+  <tr><td>Emergency department visits</td><td>CDC NSSP (<code>rdmq-nq56</code>)</td></tr>
+  <tr><td>Flu forecasts</td><td><a href="https://github.com/cdcepi/FluSight-forecast-hub">FluSight forecast hub</a> (also the COVID-19 and RSV hubs)</td></tr>
+  <tr><td>Flu strains</td><td>CDC FluView</td></tr>
+  <tr><td>Population</td><td>US Census Bureau 2024 estimates</td></tr>
+</table>
+<p>Headroom is an independent project, not affiliated with or endorsed by CDC. Errors in these files are ours, not CDC's.</p>
+
+<h2 id="cite">How to cite</h2>
+<p class="cite">Headroom (HospitalHeadroom.org). <em>Hospital bed outlook</em>, generated &lt;generated_at&gt;, snapshot &lt;snapshot_id&gt;. https://hospitalheadroom.org/data/. Accessed &lt;date&gt;. Built from CDC NHSN data.</p>
+<p>Every file starts with <code>generated_at</code>; <code>current.json</code> also has <code>snapshot_id</code>, which names the CDC download behind that run. Together they pin down exactly which version you used, and the GitHub release of the same date holds a permanent copy.</p>
+<p id="licence"><strong>Licence:</strong> the CDC source data is a US government work in the public domain. A licence for Headroom's own outputs (the forecasts and derived files) has not been chosen yet. Until it is, please credit Headroom as above and <a href="https://github.com/Callipygian0/HospitalHeadroom/issues">ask</a> if you plan anything beyond that.</p>
+</article>
+</main>
+
+<footer>
+  <p class="credit">Made by <strong>Maria Jones</strong> · Independent project, not affiliated with CDC ·
+    <a href="https://github.com/Callipygian0/HospitalHeadroom/issues">Questions or corrections</a></p>
+</footer>
+</body>
+</html>

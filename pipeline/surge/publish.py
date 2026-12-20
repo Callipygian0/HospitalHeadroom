@@ -10,6 +10,8 @@ rebuild the site exactly as it would have looked on any past date.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import shutil
 from datetime import UTC, date, datetime
@@ -89,6 +91,7 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
         by_geo.setdefault(r["geo"], []).append(r)
 
     current = {}
+    history_csv = []
     for geo, hist in by_geo.items():
         series = {
             "weeks": [h["target_week"].isoformat() for h in hist],
@@ -103,6 +106,8 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
             "flags": [_flags(h) for h in hist],
         }
         (tmp / "states" / f"{geo}.json").write_text(json.dumps({"geo": geo, **series}, separators=(",", ":")))
+        history_csv += [[geo, *(series[c][i] for c in HISTORY_COLUMNS), ";".join(series["flags"][i])]
+                        for i in range(len(hist))]
         last = hist[-1]
         current[geo] = {
             "week": last["target_week"].isoformat(),
@@ -124,8 +129,12 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
         "states": current,
     }
     (tmp / "current.json").write_text(json.dumps(doc, indent=1))
+    (tmp / "csv").mkdir()
+    _write_csv(tmp / "csv" / "history.csv", ["geo", "week", *HISTORY_COLUMNS[1:], "flags"], history_csv)
     if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'fc'").fetchone()[0]:
-        (tmp / "outlook.json").write_text(json.dumps(outlook_doc(con, as_of), separators=(",", ":")))
+        doc = outlook_doc(con, as_of)
+        (tmp / "outlook.json").write_text(json.dumps(doc, separators=(",", ":")))
+        _write_csv(tmp / "csv" / "outlook.csv", *outlook_csv(doc))
         if con.execute("SELECT count(*) FROM obs WHERE source = 'nhsn_prelim'").fetchone()[0]:
             exp = outlook_doc(con, as_of, experimental=True)
             (tmp / "outlook_experimental.json").write_text(json.dumps(exp, separators=(",", ":")))
@@ -140,6 +149,32 @@ def build(con: duckdb.DuckDBPyConnection, out: Path | None = None, as_of: date |
 
 
 THRESHOLD_GRID = [round(0.60 + 0.01 * i, 2) for i in range(41)]  # 60%..100%
+
+# CSV copies of the published data, for spreadsheets (documented on site/data.html)
+HISTORY_COLUMNS = ["weeks", "occupancy", "icu_occupancy", "resp_share", "covid_inpatients", "flu_inpatients",
+                   "rsv_inpatients", "resp_admissions", "reporting_share"]
+
+
+def _write_csv(path: Path, header: list[str], rows: list[list]) -> None:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(header)
+    w.writerows(["" if v is None else v for v in r] for r in rows)
+    path.write_text(buf.getvalue())
+
+
+def outlook_csv(doc: dict) -> tuple[list[str], list[list]]:
+    """outlook.json flattened: one row per state and forecast week, the chance of
+    being above each threshold in that week as columns p_above_60 .. p_above_100."""
+    ths = doc["thresholds"]
+    header = ["geo", "observed_week", "occupancy_now", "low_coverage", "forecast_reference_date", "target_week",
+              "p10", "p50", "p90", *(f"p_above_{round(t * 100)}" for t in ths)]
+    rows = []
+    for geo, s in sorted(doc["states"].items()):
+        for i, wk in enumerate(s.get("weeks") or []):
+            rows.append([geo, s["observed_week"], s["occupancy_now"], s["low_coverage"], doc["forecast_reference_date"],
+                         wk, s["p10"][i], s["p50"][i], s["p90"][i], *(s["exceed"][t][i] for t in range(len(ths)))])
+    return header, rows
 
 
 EXPERIMENTAL_WARNING = (
