@@ -77,6 +77,16 @@ jobs:
               --title "Quarantined snapshot $id" --notes "Quality gate failed; not published."
           fi
 
+      - name: Send personal alerts
+        # New crossings only, as an issue in a private repo (see pipeline/surge/alerts.py). Never fails the
+        # job, and prints nothing about the alerts here: this repo's logs are public.
+        if: steps.pipe.outputs.exit == '0' && steps.pipe.outputs.changed == 'true'
+        env:
+          ALERTS_TOKEN: ${{ secrets.ALERTS_TOKEN }}
+        run: |
+          if [ -z "$ALERTS_TOKEN" ]; then echo "No ALERTS_TOKEN secret: alerts off."; exit 0; fi
+          uv run surge alerts || true
+
       - name: Open issue on gate failure
         if: steps.pipe.outputs.exit == '2'
         run: |

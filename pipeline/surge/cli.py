@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from . import (
+    alerts,
     backtest,
     feeds,
     config,
@@ -164,6 +165,23 @@ def cmd_hsa_geo(args) -> int:
     return 0
 
 
+def cmd_alerts(args) -> int:
+    """Alert the owner about new crossings. Never fails the job: a missed alert is not worth a red run."""
+    found = alerts.collect(Path(args.marts), hsa_geo.SITE_DIR)
+    n = len(alerts.keys(found))
+    if args.dry_run or not os.environ.get("ALERTS_TOKEN"):
+        if not args.dry_run:
+            log.info("alerts: no ALERTS_TOKEN set, printing instead of sending")
+        print(f"{alerts.title(found)}\n\n{alerts.body(found)}" if n else "No alerts.")
+        return 0
+    try:
+        url = alerts.send(found, os.environ["ALERTS_TOKEN"], os.environ.get("ALERTS_REPO", alerts.REPO))
+        log.info("alerts: %s", "sent" if url else f"nothing new ({n} already sent)")
+    except Exception as e:  # noqa: BLE001 - report and carry on
+        log.warning("alerts: could not send (%s)", e)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(prog="surge")
@@ -192,6 +210,11 @@ def main(argv: list[str] | None = None) -> int:
     bt.set_defaults(fn=cmd_backtest)
 
     sub.add_parser("hsa-geo", help="rebuild the per-state area map files in site/hsa/").set_defaults(fn=cmd_hsa_geo)
+
+    al = sub.add_parser("alerts", help="send the owner new alerts (needs ALERTS_TOKEN), or print them")
+    al.add_argument("--marts", default=str(config.MARTS))
+    al.add_argument("--dry-run", action="store_true", help="print, don't send")
+    al.set_defaults(fn=cmd_alerts)
 
     args = p.parse_args(argv)
     return args.fn(args)
