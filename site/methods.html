@@ -127,6 +127,14 @@
 <h1>Methods</h1>
 <p class="lede">How Headroom turns CDC's hospital data and CDC's official flu forecasts into "the chance beds pass your threshold", what it leaves out, and how well it has worked so far.</p>
 
+<h2 id="how-to-read">How to read the outlook</h2>
+<ul>
+  <li><strong>Flu only, for now.</strong> CDC's FluSight ensemble forecasts of flu admissions are converted to beds occupied, starting from the flu patients in hospital today. Everything else in hospital (including COVID-19 and RSV) follows its usual pattern for the time of year, with its usual week-to-week variation added.</li>
+  <li><strong>"At least".</strong> For windows longer than a week, the true chance of crossing at any point lies between the largest single-week chance and the sum of the weekly chances. The map and headline show the lower end; the state panel gives the upper end. In the backtest of past seasons, what happened was close to or above the lower end (<a href="#how-well">details</a>).</li>
+  <li><strong>Hatched states</strong> have fewer than 80% of hospitals reporting in the most recent fully reported week, so their figures are less certain.</li>
+  <li><strong>Not official guidance.</strong> A statistical outlook from public data, for planning conversations alongside local judgement.</li>
+</ul>
+
 <h2>What it shows</h2>
 <p>For each state, the chance that the share of staffed inpatient beds that are occupied passes a threshold you choose (60–100%), in each of the next few weeks and at any point within 1, 2 or 3 weeks. Headroom makes <strong>no forecasts of its own</strong>. It converts CDC's official ensemble forecast of flu <em>admissions</em> into beds <em>occupied</em>, which is the part CDC's tools leave out.</p>
 <p>This first version covers <strong>flu only</strong>. COVID-19 and RSV patients are counted in the beds already occupied, but their future rises and falls are not forecast yet. They are planned for the next milestone.</p>
