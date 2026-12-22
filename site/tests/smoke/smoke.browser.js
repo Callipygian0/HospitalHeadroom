@@ -165,6 +165,23 @@ test("phone: tap twice opens the area map, page doesn't scroll sideways", async 
   assert.ok(wide[0] <= wide[1] + 1, `page is ${wide[0]}px wide on a ${wide[1]}px screen`);
 });
 
+test("phone: every page fits the screen, tabs on one row", async (t) => {
+  // Compare with the device's own width: a phone browser zooms out to fit wide content, so
+  // innerWidth alone grows with the overflow and hides it.
+  for (const w of [360, 390]) for (const pg of ["", "methods.html", "data.html", "trigger.html"]) {
+    const p = await open(t, pg, { viewport: { width: w, height: 740 }, isMobile: true, hasTouch: true });
+    await p.waitForSelector("header nav a");
+    const r = await p.evaluate(() => {
+      const as = [...document.querySelectorAll("header nav a")].filter((a) => a.offsetParent);
+      return { page: document.documentElement.scrollWidth, right: Math.max(...as.map((a) => a.getBoundingClientRect().right)),
+               rows: new Set(as.map((a) => Math.round(a.getBoundingClientRect().top))).size };
+    });
+    assert.ok(r.page <= w, `${pg || "index"} at ${w}px: page is ${r.page}px wide`);
+    assert.ok(r.right <= w, `${pg || "index"} at ${w}px: tabs reach ${r.right}px`);
+    assert.equal(r.rows, 1, `${pg || "index"} at ${w}px: tabs on ${r.rows} rows`);
+  }
+});
+
 test("dark mode uses the navy theme", async (t) => {
   const p = await open(t, "", { colorScheme: "dark" });
   await ready(p);
