@@ -85,7 +85,7 @@
     header nav a { letter-spacing: .05em; }
     header nav a[aria-disabled="true"] { display: none; }  /* "Coming soon" isn't worth a phone's width */
   }
-  @media (max-width: 400px) { header nav a { font-size: .7rem; letter-spacing: .03em; } }
+  @media (max-width: 400px) { header nav { column-gap: .6rem; } header nav a { font-size: .7rem; letter-spacing: .02em; } }
   main { max-width: 74rem; margin: 0 auto; padding: 1rem; }
   .warn { background: var(--warn-bg); border-top: 1px solid var(--warn-border); border-bottom: 1px solid var(--warn-border); padding: .5rem 0; margin: 0 0 1rem; font-size: .98rem; font-style: italic; }
   .exp-warn { border-top-color: var(--accent); border-bottom-color: var(--accent); border-top-width: 2px; }
