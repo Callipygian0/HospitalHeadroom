@@ -46,6 +46,13 @@
   header nav a { color: var(--text-primary); text-decoration: none; opacity: .6; font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; }
   header nav a[aria-current="page"] { opacity: 1; border-bottom: 2px solid var(--flag-red); padding-bottom: 3px; }
   header nav a[aria-disabled="true"] { cursor: default; }
+  /* Phones: the five tabs share the full width instead of pushing the page wider */
+  @media (max-width: 560px) {
+    header nav { margin-left: 0; width: 100%; gap: .4rem .9rem; flex-wrap: wrap; justify-content: space-between; }
+    header nav a { letter-spacing: .05em; }
+    header nav a[aria-disabled="true"] { display: none; }  /* "Coming soon" isn't worth a phone's width */
+  }
+  @media (max-width: 400px) { header nav { column-gap: .6rem; } header nav a { font-size: .7rem; letter-spacing: .02em; } }
   main { max-width: 74rem; margin: 0 auto; padding: 1rem; }
   .warn { border-top: 1px solid var(--warn-border); border-bottom: 1px solid var(--warn-border); padding: .5rem 0; margin: 0 0 1rem; font-size: .98rem; font-style: italic; }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 1.5rem; }
