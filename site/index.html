@@ -270,16 +270,13 @@
 </main>
 
 <footer>
-  <p><strong>How to read this.</strong> Flu only, for now: CDC's FluSight ensemble forecasts of flu admissions are converted to beds occupied, starting from the flu patients in hospital today. Everything else in hospital (including COVID-19 and RSV) follows its usual holiday pattern, with its usual week-to-week variation added.
-    For windows longer than a week, the chance is shown as "at least": the true chance of crossing at any point in the window lies between the largest single-week chance and the sum of the weekly chances, and the map shows the lower end. In our backtest of past seasons, what happened was close to or above that lower end.
-    Hatched states have fewer than 80% of hospitals reporting in the most recent fully reported week.</p>
-  <p>Data: <a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">CDC NHSN Hospital Respiratory Data</a> ·
-    Forecasts: <a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">CDC FluSight ensemble</a> ·
-    Infection trends: <a href="https://www.cdc.gov/cfa-modeling-and-forecasting/rt-estimates/">CDC Rt estimates</a> ·
-    Flu strains: <a href="https://gis.cdc.gov/grasp/fluview/fluportaldashboard.html">CDC FluView</a> ·
-    <a href="methods.html">Methods</a> ·
+  <p><a href="methods.html#how-to-read">How to read this</a> ·
+    Data from CDC: <a href="https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy">hospital data (NHSN)</a>,
+    <a href="https://www.cdc.gov/flu-forecasting/data-vis/current-week.html">FluSight forecasts</a>,
+    <a href="https://www.cdc.gov/cfa-modeling-and-forecasting/rt-estimates/">Rt estimates</a>,
+    <a href="https://gis.cdc.gov/grasp/fluview/fluportaldashboard.html">FluView</a> ·
     <a href="data.html">Open data</a> ·
-    Open source, MIT licence. No accounts, no tracking.</p>
+    Open source (MIT). No accounts, no tracking.</p>
   <p class="credit">Made by <strong>Maria Jones</strong> · Independent project, not affiliated with CDC ·
     <a href="https://github.com/Callipygian0/HospitalHeadroom/issues">Questions or corrections</a></p>
 </footer>
@@ -372,7 +369,7 @@ function fillRow(s) {
   const small = (x) => x === 0 ? "0%" : x < 0.0005 ? "under 0.1%" : pct(x, 1);
   const rows = parts.map(([n, x]) => `${n}: ${small(x)}`);
   if (other != null) rows.push(`Everything else: ${pct(other, 1)}`);
-  return `<dt>What's filling the beds</dt><dd>${rows.join("<br>")}<br><span class="sub">Share of staffed beds, week ending ${fmtDate(s.observed_week)}. Only flu is forecast so far.</span></dd>`;
+  return `<dt>What's filling the beds</dt><dd>${rows.join("<br>")}<br><span class="sub">Share of staffed beds. Only flu is forecast.</span></dd>`;
 }
 
 // Flu strains: CDC FluView public health lab results, season to date. Context
@@ -404,7 +401,7 @@ function strainRow(geo) {
   return `<dt>Flu strains this season (state labs)</dt><dd><div class="strain-bar" aria-hidden="true">${bar}</div>`
     + STRAINS.map(([k, name]) => `${name} ${sharePct(m.share(k))}`).join(" · ")
     + (h5 ? `<br>${h5}` : "")
-    + `<br><span class="sub">Of ${m.n.toLocaleString("en-US")} typed specimens, CDC FluView, ${when}. Context only: strain mix is not used in the outlook.</span></dd>`;
+    + `<br><span class="sub">${m.n.toLocaleString("en-US")} specimens, CDC FluView, ${when}. Not used in the outlook.</span></dd>`;
 }
 
 function rtRow(rt, when) {
@@ -559,13 +556,15 @@ function renderChanges() {
   const list = (ms) => ms.slice(0, 3).map(link).join(", ") + (ms.length > 3 ? ` and ${ms.length - 3} more` : "");
   const us = d.states.US, pu = p.states.US;
   const nat = us && pu && us.occupancy_now != null && pu.occupancy_now != null
-    ? ` Nationally, ${pct(pu.occupancy_now, 1)} → ${pct(us.occupancy_now, 1)} of staffed beds occupied.` : "";
+    ? (pct(pu.occupancy_now, 1) === pct(us.occupancy_now, 1)
+      ? ` Nationally, ${pct(us.occupancy_now, 1)} of staffed beds occupied, unchanged.`
+      : ` Nationally, ${pct(pu.occupancy_now, 1)} → ${pct(us.occupancy_now, 1)} of staffed beds occupied.`) : "";
   const what = `Chance of passing ${Math.round(state.thr * 100)}% within ${state.win === 1 ? "1 week" : state.win + " weeks"}`;
   const moved = up.length || down.length
     ? [up.length ? `${what}, up: ${list(up)}.` : "", down.length ? `${up.length ? "Down" : what + ", down"}: ${list(down)}.` : ""].filter(Boolean).join(" ")
     : `${what}: no state moved by 5 points or more.`;
   box.innerHTML = `<p><strong>Since the last update</strong>${news.length ? `: new ${news.join(" and ")}.` : "."}${nat}</p><p>${moved}</p>`
-    + `<p class="sub">Compared with the outlook published ${fmtDate(p.recorded_at.slice(0, 10))} (hospital data to ${fmtDate(p.observed_week)}). <a href="data/feeds/all.xml" type="application/atom+xml">Follow notable moves by feed</a>.</p>`;
+    + `<p class="sub">Compared with the ${fmtDate(p.recorded_at.slice(0, 10))} outlook (hospital data to ${fmtDate(p.observed_week)}) · <a href="data/feeds/all.xml" type="application/atom+xml">Feed</a></p>`;
   box.hidden = false;
 }
 
@@ -675,7 +674,7 @@ function renderPanel() {
     ${strainRow(geo)}
     <dt>Average flu stay, last 8 weeks</dt><dd>${s.los_days != null ? s.los_days.toFixed(1) + " days" : "–"}</dd>
     <dt>Hospitals reporting</dt><dd>${pct(s.reporting_share_matured)}${s.low_coverage ? " (low: treat with caution)" : ""}</dd>
-    <dt>Follow updates</dt><dd><a href="data/feeds/${geo}.xml" type="application/atom+xml" class="feed-link">Feed for ${NAMES[geo] || geo}</a> <span class="sub">(for a feed reader)</span></dd>` : "";
+    <dt>Follow updates</dt><dd><a href="data/feeds/${geo}.xml" type="application/atom+xml" class="feed-link">Feed for ${NAMES[geo] || geo}</a></dd>` : "";
   const t = d.thresholds.findIndex((x) => Math.abs(x - state.thr) < 1e-9);
   document.querySelector("#p-weeks tbody").innerHTML = s && s.weeks ? s.weeks.map((wk, i) =>
     `<tr><td>${fmtDate(wk)}</td><td>${pct(s.p50[i], 1)}</td><td>${pct(s.p10[i], 1)}–${pct(s.p90[i], 1)}</td><td>${probText(s.exceed[t][i], floor, ceil)}</td></tr>`).join("") : "";
